@@ -19,6 +19,14 @@ Kullanım (Python içinden / API'den):
     from src.predict import Predictor
     predictor = Predictor()
     result = predictor.predict("Natus Vincere", "Vitality", map_name="Mirage", tier="tier1", best_of=3)
+
+Harita belli değilken (veto modeli hangi haritaların geleceğini, harita modeli her haritayı
+kimin kazanacağını tahmin eder, bkz. src/veto.py ve src/series.py):
+    python -m src.predict --team1 "Natus Vincere" --team2 "Vitality" --bestof 3
+    python -m src.predict --team1 "Natus Vincere" --team2 "Vitality" --bestof 3 --maps Mirage,Inferno,Nuke
+    result = predictor.predict_series("Natus Vincere", "Vitality", best_of=3)
+    result = predictor.predict_series("Natus Vincere", "Vitality", best_of=3, maps=["Mirage", "Inferno", "Nuke"])
+--maps ile dizilim elle verilir: pick'ler, en sonda decider.
 """
 
 from __future__ import annotations
@@ -30,8 +38,10 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import joblib
+import numpy as np
 import pandas as pd
 
+from src.map_context import MapContext
 from src.pipeline import (
     ELO_INITIAL as ELO_INITIAL_FALLBACK,
     add_elo_ratings,
@@ -49,7 +59,10 @@ from src.pipeline import (
     compute_current_map_elo,
     compute_current_team_state,
 )
+from src.series import series_for_lineup, series_from_maps
 from src.symmetry import symmetric_proba
+from src.veto import (N_PICKS, POOL_SIZE, VetoModel, build_feature_tensor, lineup_set_probs, mask_of,
+                      most_likely_lineup)
 
 logging.basicConfig(
     level=logging.INFO,
@@ -91,6 +104,21 @@ def compute_active_map_pool(maps: pd.DataFrame, window_days: int, min_plays: int
     return set(counts[counts >= min_plays].index), as_of
 
 
+def veto_pool(maps: pd.DataFrame, active: set, window_days: int) -> list[str]:
+    """Veto modeli tam POOL_SIZE (7) harita bekliyor. Havuz değişiminden hemen sonra son 60
+    gün hem çıkan hem giren haritayı içerebilir (8 harita); o durumda pencerede en çok
+    oynanan 7'si alınır -- çıkan harita oynanmadıkça payı düşüyor."""
+    if len(active) == POOL_SIZE:
+        return sorted(active)
+    dt = pd.to_datetime(maps["datetime"])
+    recent = maps.loc[dt >= dt.max() - pd.Timedelta(days=window_days), "map_name"]
+    counts = recent[recent.isin(active)].value_counts()
+    chosen = sorted(counts.sort_values(ascending=False, kind="stable").index[:POOL_SIZE])
+    logger.warning("Aktif havuzda %d harita var, veto için en çok oynanan %d tanesi alındı: %s",
+                   len(active), POOL_SIZE, chosen)
+    return chosen
+
+
 class Predictor:
     """Modeli ve geçmiş veriyi bir kez yükler, sonrasında birden çok tahmin için
     tekrar tekrar kullanılabilir (API içinde tek bir instance ayakta tutulmalı —
@@ -122,6 +150,17 @@ class Predictor:
         logger.info("Model: %s | %s", self.metadata["champion_model_name"],
                     self.metadata.get("deployed_model",
                                       f"kalibrasyon: {self.metadata.get('calibration_strategy', 'raw')}"))
+
+        # Veto modeli (seri tahmini için). Yoksa harita tahmini yine çalışır.
+        veto_path = self.cfg.models_dir / "veto_model.json"
+        self.veto_model = None
+        if veto_path.exists():
+            with open(veto_path, "r", encoding="utf-8") as f:
+                self.veto_metadata = json.load(f)
+            self.veto_model = VetoModel.from_dict(self.veto_metadata["model"])
+            logger.info("Veto modeli yüklendi (%d maçla eğitildi).", self.veto_metadata["final_fit_matches"])
+        else:
+            logger.warning("%s yok -> seri tahmini devre dışı ('python -m src.veto' ile üretilir).", veto_path)
 
     # ----------------------------------------------------------------- #
     def _load_and_build_snapshots(self) -> None:
@@ -164,6 +203,10 @@ class Predictor:
         inactive = sorted(self.known_maps - self.active_maps)
         if inactive:
             logger.info("Havuz dışı (geçmişte var, artık oynanmıyor): %s", inactive)
+
+        # Seri tahmini için: havuzdaki her haritada takım durumu (veto feature'ları)
+        self.map_context = MapContext(maps)
+        self.veto_pool = veto_pool(maps, self.active_maps, self.cfg.active_pool_window_days)
 
     @staticmethod
     def _build_latest_roster(maps: pd.DataFrame) -> dict:
@@ -382,6 +425,110 @@ class Predictor:
             "model": self.metadata["champion_model_name"],
         }
 
+    # ----------------------------------------------------------------- #
+    def predict_series(self, team1: str, team2: str, best_of: int = 3, tier: str = "tier1",
+                       maps: list[str] | None = None) -> dict:
+        """Harita belli değilken: hangi haritalar gelir, her haritayı kim kazanır, bu haritalarla
+        seriyi kim alır?
+
+        maps verilmezse dizilimi veto modeli seçer: en olası harita kümesi (sırasız; Bo3'te 2
+        pick + decider) ve kümedeki en olası decider. maps verilirse (elle giriş) o haritalar
+        kullanılır; sıra: pick'ler, en sonda decider (Bo1'de tek harita).
+
+        Döner:
+            lineup          dizilimdeki haritalar: rol (pick / decider), gelme olasılığı, team1'in
+                            o haritayı kazanma olasılığı
+            lineup_probability  bu harita kümesinin vetodan çıkma olasılığı (veto modeline göre)
+            series          bu haritalar oynanırsa seri olasılığı ve skor dağılımı
+            series_overall  dizilim belirsizliği dahil (tüm olası dizilimler üzerinden ortalama)
+            maps            havuzdaki her harita (elle seçim listesi için)
+        Takım sırası sonucu değiştirmez: iki model de sıradan bağımsız (bkz. src/series.py)."""
+        if self.veto_model is None:
+            raise RuntimeError("Veto modeli yüklü değil, seri tahmini yapılamıyor.")
+        if best_of not in (1, 3, 5):
+            raise ValueError("best_of yalnızca 1, 3 veya 5 olabilir.")
+        n_maps = N_PICKS[best_of] + 1
+        if maps is not None:
+            maps = [m.strip() for m in maps]
+            if len(maps) != n_maps:
+                raise ValueError(f"Bo{best_of} için {n_maps} harita girilmeli (pick'ler, en sonda decider).")
+            if len(set(maps)) != len(maps):
+                raise ValueError("Aynı harita dizilimde iki kez olamaz.")
+            outside = [m for m in maps if m not in self.active_maps]
+            if outside:
+                raise ValueError(f"Aktif harita havuzunda olmayan harita: {', '.join(outside)}. "
+                                 f"Aktif haritalar: {', '.join(sorted(self.active_maps))}")
+        for name, label in ((team1, "team1"), (team2, "team2")):
+            if name not in self.known_teams:
+                logger.warning("'%s' (%s) geçmiş veride yok -> soğuk başlangıç varsayımıyla tahmin edilecek.", name, label)
+
+        pool = self.veto_pool
+        # Referans BUGÜN değil verideki son maç (bkz. _current_state_snapshot): sorgu anı
+        # son maçtan hemen sonrası -> geçmişin tamamı dahil.
+        query = pd.DataFrame([{"query_id": 0, "datetime": self.map_pool_as_of + pd.Timedelta(seconds=1),
+                               "team1": team1, "team2": team2, "map_pool": pool}])
+        ctx_rows = self.map_context.build(query)
+        X_veto, names = build_feature_tensor(ctx_rows, np.array([0]), self.veto_model.alpha)
+        names = list(names[0])
+
+        # Kazanma olasılıkları: havuz haritaları + (havuz 8 haritaysa) elle seçilen havuz dışı aktif harita
+        extra = [m for m in (maps or []) if m not in names]
+        all_maps = names + extra
+        X_maps = pd.concat([self._build_feature_row(team1, team2, m, tier, best_of) for m in all_maps],
+                           ignore_index=True)
+        q_all = dict(zip(all_maps, symmetric_proba(self.model, X_maps).tolist()))
+        q = np.array([[q_all[m] for m in names]])
+        P = self.veto_model.perm_distribution(X_veto, best_of)
+        s = series_from_maps(q, P, best_of)
+        in_veto = dict(zip(names, s["map_in_veto"][0].tolist()))
+
+        if maps is None:
+            picks, decider, set_prob = most_likely_lineup(P[0], best_of)
+            pick_maps = sorted((names[j] for j in picks), key=lambda m: -in_veto[m])
+            lineup_maps, source = pick_maps + [names[decider]], "model"
+        else:
+            lineup_maps, source = maps, "manual"
+            set_prob = None
+            if not extra:
+                set_prob = float(lineup_set_probs(P, best_of)[0, mask_of(names.index(m) for m in maps)])
+
+        given = series_for_lineup(np.array([[q_all[m] for m in lineup_maps]]), best_of)
+        lineup = [{"map": m,
+                   "role": "decider" if i == n_maps - 1 else "pick",
+                   "in_veto_probability": round(in_veto[m], 4) if m in in_veto else None,
+                   "team1_win_probability": round(q_all[m], 4)}
+                  for i, m in enumerate(lineup_maps)]
+        pool_maps = sorted(
+            ({"map": m,
+              "played_probability": round(float(s["map_played"][0, j]), 4),
+              "in_veto_probability": round(in_veto[m], 4),
+              "team1_win_probability": round(q_all[m], 4)}
+             for j, m in enumerate(names)),
+            key=lambda d: -d["in_veto_probability"])
+        return {
+            "team1": team1,
+            "team2": team2,
+            "best_of": best_of,
+            "lineup_source": source,
+            "lineup": lineup,
+            "lineup_probability": None if set_prob is None else round(set_prob, 4),
+            "series": self._series_summary(team1, team2, given),
+            "series_overall": self._series_summary(team1, team2, s),
+            "maps": pool_maps,
+            "model": f"{self.metadata['champion_model_name']} + veto",
+        }
+
+    @staticmethod
+    def _series_summary(team1: str, team2: str, s: dict) -> dict:
+        p1 = float(s["team1_win"][0])
+        return {
+            "team1_win_probability": round(p1, 4),
+            "team2_win_probability": round(1 - p1, 4),
+            "predicted_winner": team1 if p1 >= 0.5 else team2,
+            "score_probabilities": [{"score": f"{w}-{l}", "probability": round(float(v[0]), 4)}
+                                    for (w, l), v in sorted(s["scores"].items(), key=lambda kv: (-kv[0][0], kv[0][1]))],
+        }
+
 
 # --------------------------------------------------------------------------- #
 # CLI
@@ -390,7 +537,10 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="CS2 maç/harita tahmini üretir.")
     parser.add_argument("--team1", required=True)
     parser.add_argument("--team2", required=True)
-    parser.add_argument("--map", dest="map_name", required=True)
+    parser.add_argument("--map", dest="map_name", default=None,
+                        help="Tek harita tahmini. Verilmezse dizilim + seri tahmini yapılır.")
+    parser.add_argument("--maps", default=None,
+                        help="Dizilimi elle ver, virgülle: pick'ler, en sonda decider (ör. Mirage,Inferno,Nuke)")
     parser.add_argument("--tier", default="tier1")
     parser.add_argument("--bestof", type=int, default=3)
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
@@ -402,6 +552,30 @@ def main() -> None:
     args = parse_args()
     cfg = PredictConfig(processed_dir=args.processed_dir, models_dir=args.models_dir)
     predictor = Predictor(cfg)
+    if args.map_name is None:
+        lineup = [m for m in args.maps.split(",") if m.strip()] if args.maps else None
+        try:
+            r = predictor.predict_series(args.team1, args.team2, args.bestof, args.tier, maps=lineup)
+        except (ValueError, RuntimeError) as exc:
+            print(f"\nHATA: {exc}\n")
+            return
+        pct = lambda p: "-" if p is None else f"%{p * 100:.0f}"  # noqa: E731
+        print("\n" + "=" * 62)
+        print(f"  {r['team1']}  vs  {r['team2']}   (Bo{r['best_of']})")
+        print("=" * 62)
+        what = "Model dizilimi" if r["lineup_source"] == "model" else "Elle girilen dizilim"
+        print(f"  {what} -- bu haritaların birlikte gelme olasılığı: {pct(r['lineup_probability'])}")
+        print(f"  {'':10}{'Harita':<12}{'gelme':>7}   {r['team1']} kazanır")
+        for m in r["lineup"]:
+            role = "decider" if m["role"] == "decider" else "pick"
+            print(f"  {role:<10}{m['map']:<12}{pct(m['in_veto_probability']):>7}   {pct(m['team1_win_probability']):>5}")
+        for key, title in (("series", "Bu haritalarla seri"), ("series_overall", "Dizilim belirsizliği dahil")):
+            s = r[key]
+            print(f"  {title}: {r['team1']} %{s['team1_win_probability'] * 100:.1f} | "
+                  f"{r['team2']} %{s['team2_win_probability'] * 100:.1f}   ("
+                  + "  ".join(f"{x['score']} %{x['probability'] * 100:.0f}" for x in s["score_probabilities"]) + ")")
+        print("=" * 62 + "\n")
+        return
     try:
         result = predictor.predict(args.team1, args.team2, args.map_name, args.tier, args.bestof)
     except ValueError as exc:

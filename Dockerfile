@@ -12,11 +12,11 @@ WORKDIR /app
 COPY requirements-serve.txt .
 RUN pip install --no-cache-dir -r requirements-serve.txt
 
-# Predictor sadece bu iki parquet'i ve champion modeli okur (bkz. src/predict.py)
+# Predictor sadece bu iki parquet'i, champion modeli ve veto modelini okur (bkz. src/predict.py)
 COPY --chown=user src/ src/
 COPY --chown=user api/ api/
 COPY --chown=user web/ web/
-COPY --chown=user models/champion_model.pkl models/model_metadata.json models/
+COPY --chown=user models/champion_model.pkl models/model_metadata.json models/veto_model.json models/
 COPY --chown=user data/processed/maps_clean.parquet data/processed/matches_summary.parquet data/processed/
 
 USER user

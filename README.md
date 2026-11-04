@@ -1,20 +1,23 @@
 # CS2 Match Prediction Engine
 
-This project predicts which team wins a given map in a professional Counter-Strike 2
-match. It started as an attempt to go beyond a single Jupyter notebook and actually
+This project predicts professional Counter-Strike 2 matches: which maps are likely to be
+played, which team wins each map, and who takes the series. It started as an attempt to go beyond a single Jupyter notebook and actually
 build the thing the way a real ML system would be put together — separate stages for
 cleaning the data, engineering features, training a model, and serving predictions
 through an API, instead of one long script.
 
 **Live demo:** [fragpredict.duckdns.org](https://fragpredict.duckdns.org): pick two teams and a
-map to get a win probability.
+format (Bo1/Bo3/Bo5) to see the likely maps, each map's win probability and the series
+odds. You can also swap in maps of your own choice.
 
 > 🇹🇷 Türkçe README için [README.tr.md](README.tr.md) dosyasına bakın.
 
 ## Overview
 
 Give it two teams and a map — say, Team Vitality vs Natus Vincere on Mirage — and it
-returns a calibrated win probability for each side. The model is a logistic regression
+returns a calibrated win probability for each side. If the maps aren't known yet, a
+second model predicts the map veto: which maps are likely to come up, and with them the
+series probability and score distribution. The map model is a logistic regression
 (it matched or beat XGBoost, LightGBM and CatBoost on a held-out validation period)
 trained on about 2.5 years of professional match history, served through a
 FastAPI endpoint, with predictions logged to a Postgres database (Supabase) so they
@@ -40,6 +43,10 @@ src/predict.py         → inference layer (reuses pipeline.py's feature functio
 api/main.py            → FastAPI service, /api/v1/predict, Supabase logging
 ```
 
+The map veto model sits next to it: `src/eda_cleaning.py` also writes each match's map
+order and the map pool on that date (`match_veto.parquet`), `src/veto.py` learns the veto
+from it and `src/series.py` combines it with the map model into series probabilities.
+
 ## Results
 
 The current champion model (logistic regression, sigmoid-calibrated) evaluated on a
@@ -59,6 +66,35 @@ match are resampled together).
 
 Predictions are **order-invariant**: "A vs B" and "B vs A" always get exactly
 complementary probabilities (see [team order bias](#limitations--lessons-learned)).
+
+### Map veto and series
+
+The veto model treats a Bo3 veto as an ordering of the 7 pool maps (ban, ban, pick,
+pick, ban, ban, decider). Each step is a choice among the remaining maps, driven by both
+teams' recent play share, map Elo, win rate and experience on each map. The data shows
+which maps were played, but not the bans or which team started the veto, so the model
+sums over every veto that matches what was played. Same chronological periods as
+the map model (validation Nov 2025 – May 2026, test May – Oct 2026), Bo3 matches:
+
+| Validation / test | Model | Random |
+|---|---|---|
+| Probability the model gives its most likely 3 maps | 14.4% / 14.9% | – |
+| How often those 3 maps were exactly the ones that came up (any order) | 17.5% / 14.7% | 2.9% |
+| Played maps that were in the model's top 3 | 64.5% / 60.1% | 42.9% |
+| Decider correct (where known) | 26.5% / 25.5% | 14.3% |
+
+Series winner (Bo3, 630 / 756 matches):
+
+| Validation / test | Log loss | Accuracy |
+|---|---|---|
+| Veto model × map model | 0.614 / 0.633 | 66.8% / 63.4% |
+| All 7 maps weighted equally × map model | 0.613 / 0.631 | 67.0% / 63.5% |
+| Elo only | 0.623 / 0.657 | 64.0% / 61.8% |
+
+The series probability beats Elo alone (test log loss −0.024, 95% CI 0.011 – 0.036), but
+the veto model's map weights don't improve it; see
+[Limitations](#limitations--lessons-learned). The veto model is there for the product:
+it says which maps are likely to come up, with probabilities that held up on unseen data.
 
 For context: CS2 is a high-variance game and near-perfect prediction is not a realistic
 target. See [Limitations & Lessons Learned](#limitations--lessons-learned)
@@ -105,6 +141,9 @@ enough to prevent leakage across maps of the same series.
 │   ├── eda_cleaning.py       # step 1: cleaning & validation
 │   ├── pipeline.py           # step 2: feature engineering
 │   ├── train.py              # step 3: model training & calibration
+│   ├── map_context.py        # each team's state on every pool map at a given time
+│   ├── veto.py               # map veto model (which maps come up)
+│   ├── series.py             # series probability + its evaluation
 │   ├── predict.py            # step 4: inference
 │   └── symmetry.py           # team-order invariance (shared by train & predict)
 ├── api/
@@ -115,7 +154,8 @@ enough to prevent leakage across maps of the same series.
 │   ├── huggingface/
 │   │   └── README.md          # Hugging Face Space config (front matter)
 │   └── supabase/
-│       └── predictions_rls.sql # insert-only access to the predictions table
+│       ├── predictions_rls.sql        # insert-only access to the predictions table
+│       └── series_predictions.sql     # series_predictions table + insert-only access
 ├── models/                    # trained model artifacts + metadata
 ├── Dockerfile                 # API + UI image (serve-only dependencies)
 ├── requirements.txt           # full: pipeline + training + API
@@ -137,7 +177,7 @@ Copy `env.example` to `.env` and fill in your Supabase project URL and publishab
 Each stage must be run in order — every stage reads the previous stage's output:
 
 ```bash
-# 1. Clean raw CSVs -> data/processed/{maps_clean,matches_summary}.parquet
+# 1. Clean raw CSVs -> data/processed/{maps_clean,matches_summary,match_veto}.parquet
 python -m src.eda_cleaning --raw-dir data/raw --output-dir data/processed
 
 # 2. Feature engineering -> data/processed/features_engineered.parquet
@@ -146,9 +186,19 @@ python -m src.pipeline --processed-dir data/processed --output-dir data/processe
 # 3. Train + calibrate + tune -> models/champion_model.pkl
 python -m src.train --features-path data/processed/features_engineered.parquet --output-dir models
 
-# 4. Predict from the command line
-python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --map Mirage --tier tier1 --bestof 3
+# 4. Map veto model -> models/veto_model.json (~5 min; uses step 3's split dates)
+python -m src.veto
+
+# 5. Evaluate series predictions -> models/series_eval.json
+python -m src.series
+
+# 6. Predict from the command line: one map, the likely maps, or maps of your choice
+python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --map Mirage
+python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --bestof 3
+python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --bestof 3 --maps Nuke,Mirage,Inferno
 ```
+
+With `--maps`, list the picks first and the decider last.
 
 ## Running the API
 
@@ -165,7 +215,8 @@ Web UI at `http://localhost:8000/`, interactive docs at `http://localhost:8000/d
 | `GET /api/v1/teams` | List of known team names |
 | `GET /api/v1/maps` | Active map pool (maps played in the last 60 days) |
 | `GET /api/v1/model` | Model name, data range and held-out test metrics |
-| `POST /api/v1/predict` | Predict a match; logs to Supabase if configured |
+| `POST /api/v1/predict` | Predict one map; logs to Supabase if configured |
+| `POST /api/v1/predict-series` | Likely maps (or `maps` you give: picks, then the decider), each map's win probability, series probability and score distribution |
 
 The API degrades gracefully if Supabase isn't configured — predictions are still
 returned, just not logged (`logged_to_db: false`). Unknown team names and tiers are
@@ -173,8 +224,8 @@ rejected with `400` (the CLI still allows cold-start predictions for unseen team
 
 ## Deployment
 
-The `Dockerfile` builds a serve-only image: it copies just the champion model and the
-two parquet files the predictor reads (`maps_clean`, `matches_summary`). Startup takes
+The `Dockerfile` builds a serve-only image: it copies just the champion model, the veto
+model and the two parquet files the predictor reads (`maps_clean`, `matches_summary`). Startup takes
 ~30 s while the snapshot tables are built; memory use is ~300 MB.
 
 ### Live demo (VPS)
@@ -227,6 +278,7 @@ hf upload <user>/fragpredict . . --repo-type space \
   --include "Dockerfile" --include "requirements-serve.txt" \
   --include "api/*.py" --include "src/*.py" --include "web/*" \
   --include "models/champion_model.pkl" --include "models/model_metadata.json" \
+  --include "models/veto_model.json" \
   --include "data/processed/maps_clean.parquet" --include "data/processed/matches_summary.parquet"
 hf upload <user>/fragpredict deploy/huggingface/README.md README.md --repo-type space
 ```
@@ -236,9 +288,10 @@ After retraining, rerun the first `hf upload` to redeploy.
 ### Prediction logging
 
 Prediction logging is optional. To turn it on, first run
-`deploy/supabase/predictions_rls.sql` in the Supabase SQL Editor. It gives the
-publishable key (`sb_publishable_…`) insert-only access to the `predictions` table: no
-reads, updates or deletes. Then set `SUPABASE_URL` and `SUPABASE_KEY` (the publishable
+`deploy/supabase/predictions_rls.sql` and `deploy/supabase/series_predictions.sql` in the
+Supabase SQL Editor. They give the publishable key (`sb_publishable_…`) insert-only
+access to the `predictions` and `series_predictions` tables: no reads, updates or
+deletes. Then set `SUPABASE_URL` and `SUPABASE_KEY` (the publishable
 key): on a server, in the `.env` file next to `docker-compose.yml`; on Hugging Face, as
 **Secrets** in the Space settings. Don't use Space Variables, because those are
 public. Even if the key leaked, all it could do is insert rows, which the public API
@@ -246,8 +299,8 @@ already does.
 
 Two safeguards in the API protect the table, and neither uses IP addresses:
 - **Write budget:** at most 30 rows a minute and 3,000 a day.
-- **Duplicate check:** the same match and map, in either team order, isn't logged again
-  within 10 minutes.
+- **Duplicate check:** the same match and map (for series: the same format and maps), in
+  either team order, isn't logged again within 10 minutes.
 
 When a write is skipped, the prediction is still returned; only the log entry is
 dropped.
@@ -307,6 +360,33 @@ Worth being upfront about what this model can't do, not just what it can.
   best-of don't change a prediction (under order invariance they could only matter
   through interactions). The map still matters through map-specific Elo, win rate and
   experience.
+- **The veto model knows which maps are likely, not the exact lineup.** Its most likely 3
+  maps come up together about 1 time in 6. That's five times more often than chance, and
+  the probability it states matches how often it happens. Single maps are easier: the
+  model's favourite map is in the lineup about two times in three.
+  - **Simple rule:** adding each map's 90-day play share for the two teams does almost
+    as well at naming the played maps. The model is 1 point ahead, and the 95% CI
+    includes 0.
+  - **Bo1:** with only 99 / 123 matches, the leftover-map probabilities were
+    overconfident on validation (32% stated, 19% observed) but on target on test
+    (30% / 29%).
+- **Which maps come up barely changes who wins the series.** Weighting all 7 maps equally
+  predicts the series winner as well as the veto model's weights (slightly better on
+  test). Even knowing the maps that were actually played doesn't help. The reason is
+  that a team's win probability barely changes from map to map: the actual maps move it
+  by a median of 0.7 points.
+- **Maps aren't independent.** The series probability treats them as independent. The
+  model predicts 3-map Bo3 series 3–4 points more often than they happen, so 2-0 sweeps
+  are more common than independent maps imply.
+- **Not predicted: map order and who picked what.** Which team starts the veto isn't in
+  the data, so whether a pick is map 1 or map 2 is a coin flip. Which team picked a map
+  can't be told apart either. "Teams pick their own strong maps" and "teams pick to deny
+  the opponent" fit the played maps exactly equally well, because the likelihood is
+  symmetric. The model takes the first reading as a convention. A first fit got stuck in
+  a worse local optimum with the picks reversed; fitting from several starting points
+  fixed that.
+- **963 Bo3 matches with missing map rows** are left out of the veto model (the map
+  model still uses them).
 - **Tested but not adopted** (negative results, kept for transparency): recency-weighted
   training samples, wider Optuna search (100 trials), and Optuna-tuned CatBoost all
   *underperformed* their simpler counterparts on the held-out test set — with a
@@ -321,8 +401,8 @@ by ektarr, originally compiled from HLTV.org professional match history and lice
 is included under `data/raw/`; the Kaggle page has the latest version.
 
 This repository and the live demo also ship processed files derived from it
-(`maps_clean.parquet`, `matches_summary.parquet` and `features_engineered.parquet`:
-cleaned and restructured per match and map). Under the ShareAlike term, those files are
+(`maps_clean.parquet`, `matches_summary.parquet`, `features_engineered.parquet` and
+`match_veto.parquet`: cleaned and restructured per match and map). Under the ShareAlike term, those files are
 licensed CC BY-SA 4.0 as well.
 
 ## License
