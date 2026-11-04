@@ -30,12 +30,21 @@ VERİ SETİ HAKKINDA KRİTİK NOTLAR (EDA sırasında keşfedildi):
        (form, map advantage, H2H) grup anahtarı team_id DEĞİL, takım İSMİ olmalı;
        oyuncu bazlı feature'larda (firepower) ise player_id güvenle kullanılabilir.
 
+    5. Haritaların oynanma sırası game_id sırasıdır: 3 harita oynanan Bo3'lerin ~%98,5'inde
+       ilk iki harita 1-1 bitiyor (1. ve 2. harita pick, 3. harita decider). 2-0 biten bir
+       Bo3'ün OYNANMAYAN decider'ı, is_total satırında map_name dolu ve skor 0-0 olarak
+       duruyor (2026 3. çeyreğinden itibaren bu kayıt veri setinde yok).
+
 Çıktılar:
     - data/processed/maps_clean.parquet     -> harita bazlı (bir satır = bir oynanan harita)
                                                  Bu, feature engineering ve model eğitimi
                                                  için ANA tablo olacak.
     - data/processed/matches_summary.parquet -> maç bazlı özet (bir satır = bir maç)
                                                  H2H ve maç-seviyesi rolling feature'lar için.
+    - data/processed/match_veto.parquet      -> maç bazlı harita seçimi (bir satır = bir maç):
+                                                 oynanma sırası, decider, o tarihteki harita
+                                                 havuzu ve veri bütünlüğü durumu. Veto
+                                                 (harita tahmin) modeli için.
 
 Kullanım:
     python -m src.eda_cleaning --raw-dir data/raw --output-dir data/processed
@@ -74,6 +83,10 @@ class CleaningConfig:
     tournaments_file: str = "tournaments.csv"
 
     min_valid_date: str = "2018-01-01"
+
+    # Harita havuzu yeniden kurulumu (bkz. reconstruct_map_pool_runs)
+    pool_size: int = 7
+    pool_run_gap_days: int = 60
 
     def __post_init__(self):
         if self.tier_files is None:
@@ -216,33 +229,181 @@ def build_match_summary_table(games: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- #
+# Harita seçimi (veto) tablosu -- harita tahmin modeli için
+# --------------------------------------------------------------------------- #
+def reconstruct_map_pool_runs(map_df: pd.DataFrame, gap_days: int) -> pd.DataFrame:
+    """Her haritanın aktif havuzda olduğu dönemleri oynanma geçmişinden çıkarır.
+
+    Bir haritanın ardışık iki oynanışı arasında `gap_days`'ten uzun bir boşluk varsa
+    harita o arada havuz dışıdır (ör. Overpass 2024-05'te çıkıp 2025-07'de geri döndü).
+    Havuz değişimleri veride keskin: dönemlerin dışında kalan günlerin neredeyse hepsi
+    değişim haftaları.
+
+    Neden "son 60 gün" penceresi değil: geçmişe bakan bir pencere, her değişimden sonra
+    ~60 gün boyunca hem çıkan hem giren haritayı sayıyor (8 harita) ve maçların ~%22'sinde
+    havuz yanlış çıkıyordu. Havuz değişimleri önceden duyurulan, maç öncesinde herkesin
+    bildiği bir bilgi -- dönemi tüm veriden kurmak maç sonucu sızdırmaz.
+    """
+    gap = pd.Timedelta(days=gap_days)
+    runs = []
+    for map_name, dates in map_df.groupby("map_name")["datetime"]:
+        dates = dates.sort_values().reset_index(drop=True)
+        start = prev = dates.iloc[0]
+        for dt in dates.iloc[1:]:
+            if dt - prev > gap:
+                runs.append((map_name, start, prev))
+                start = dt
+            prev = dt
+        runs.append((map_name, start, prev))
+    return pd.DataFrame(runs, columns=["map_name", "start", "end"]).sort_values("start").reset_index(drop=True)
+
+
+def map_pool_on(runs: pd.DataFrame, when: pd.Timestamp) -> list[str]:
+    """`when` gününde aktif olan haritalar (gün bazında, dönem uçları dahil)."""
+    day = when.normalize()
+    active = runs[(runs["start"].dt.normalize() <= day) & (runs["end"].dt.normalize() >= day)]
+    return sorted(active["map_name"].unique())
+
+
+def _series_status(best_of: float, score1: float, score2: float, wins: list[int]) -> str:
+    """Oynanan haritaların seri skoruyla tutarlılığı. 'ok' dışındaki her değer, maçın
+    harita SIRASININ ya da KÜMESİNİN güvenilmez olduğunu söyler."""
+    n = len(wins)
+    if best_of == 1:
+        return "ok" if n == 1 else "bo1_extra_maps"
+    need = {3: 2, 5: 3}.get(best_of)
+    if need is None:
+        return "bad_best_of"
+    if max(score1, score2) != need or min(score1, score2) >= need:
+        return "bad_series_score"
+    if n != score1 + score2:
+        return "missing_maps" if n < score1 + score2 else "extra_maps"
+    if (sum(wins), n - sum(wins)) != (score1, score2):
+        return "tally_mismatch"
+    won = lost = 0
+    for w in wins[:-1]:  # seri son haritadan önce bitmiş olamaz
+        won, lost = won + w, lost + (1 - w)
+        if need in (won, lost):
+            return "order_conflict"
+    return "ok"
+
+
+def build_match_veto_table(games: pd.DataFrame, map_df: pd.DataFrame, match_df: pd.DataFrame,
+                           cfg: CleaningConfig) -> pd.DataFrame:
+    """Her maç için hangi haritaların hangi sırayla oynandığını, decider'ı ve maç
+    tarihindeki harita havuzunu tek satırda toplar.
+
+    Kolonlar:
+        map_order       -> oynanan haritalar, oynanma sırasıyla (game_id)
+        decider         -> Bo1: oynanan harita | Bo3: 3. harita | Bo5: 5. harita. Seri
+                           decider'dan önce bittiyse ham verideki oynanmamış harita kaydı
+                           (is_total satırı, skor 0-0); kayıt yoksa None.
+        decider_played  -> decider gerçekten oynandı mı (None: decider bilinmiyor)
+        map_pool        -> maç günündeki aktif havuz (bkz. reconstruct_map_pool_runs)
+        veto_status     -> 'ok' ya da maçın veto modelinde neden kullanılamayacağı
+
+    Banlar ve haritayı hangi takımın seçtiği veride yok; veto modeli bunları bilinmeyen
+    değişken olarak ele alıyor.
+    """
+    logger.info("--- Harita seçimi (veto) tablosu inşa ediliyor ---")
+    runs = reconstruct_map_pool_runs(map_df, cfg.pool_run_gap_days)
+    logger.info("Harita havuzu dönemleri:\n%s", runs.assign(
+        start=runs["start"].dt.date, end=runs["end"].dt.date).to_string(index=False))
+
+    seq = (map_df.sort_values(["match_id", "game_id"])
+           .groupby("match_id").agg(map_order=("map_name", list), wins=("team1_map_win", list)))
+
+    # Oynanmamış harita kayıtları: is_total satırında map_name dolu ve skor 0-0. Skoru
+    # dolu olanlar oynanmış ama kendi satırı olmayan haritalar -- o maçlar zaten
+    # 'missing_maps' durumuna düşüyor.
+    ph = games[(games["is_total"] == True) & games["map_name"].notna()].copy()  # noqa: E712
+    ph = ph[(ph["score1_game"] == 0) & (ph["score2_game"] == 0)]
+    ph["map_name"] = ph["map_name"].astype(str).str.strip().str.title()
+    unplayed = ph.drop_duplicates("match_id").set_index("match_id")["map_name"]
+
+    rows = []
+    for m in match_df.itertuples(index=False):
+        order = seq["map_order"].get(m.match_id, [])
+        wins = seq["wins"].get(m.match_id, [])
+        best_of = m.bestOf
+        pool = map_pool_on(runs, m.datetime)
+
+        if not order:
+            status = "no_maps"
+        elif pd.isna(best_of):
+            status = "bad_best_of"
+        else:
+            status = _series_status(best_of, m.score1_match, m.score2_match, wins)
+        if status == "ok" and len(set(order)) != len(order):
+            status = "dup_map"
+        if status == "ok" and len(pool) != cfg.pool_size:
+            status = "pool_ambiguous"
+        if status == "ok" and not set(order) <= set(pool):
+            status = "outside_pool"
+
+        decider, decider_played = None, None
+        if status == "ok":
+            n_full = {1: 1, 3: 3, 5: 5}[int(best_of)]
+            if len(order) == n_full:
+                decider, decider_played = order[-1], True
+            elif len(order) == n_full - 1:
+                # Seri decider'dan bir harita önce bitti -> oynanmamış kayıt varsa decider o.
+                # (Bo5 3-0'da iki harita oynanmadı; kaydın 4. pick mi decider mı olduğu
+                # belli olmadığından decider bilinmiyor sayılıyor.)
+                rec = unplayed.get(m.match_id)
+                if rec is not None and rec in pool and rec not in order:
+                    decider, decider_played = rec, False
+
+        rows.append({
+            "match_id": m.match_id, "datetime": m.datetime, "tournament": m.tournament, "tier": m.tier,
+            "team1": m.team1, "team2": m.team2, "best_of": best_of,
+            "score1": m.score1_match, "score2": m.score2_match,
+            "map_order": order, "n_maps": len(order),
+            "decider": decider, "decider_played": decider_played,
+            "map_pool": pool, "veto_status": status,
+        })
+
+    veto = pd.DataFrame(rows).sort_values("datetime").reset_index(drop=True)
+    veto["decider_known"] = veto["decider"].notna()
+
+    logger.info("Veto durumu (best_of'a göre):\n%s",
+                pd.crosstab(veto["veto_status"], veto["best_of"].fillna(-1)).to_string())
+    ok = veto[veto["veto_status"] == "ok"]
+    logger.info("Kullanılabilir maç: %d (%.1f%%) | decider bilinen: %d",
+                len(ok), 100 * len(ok) / len(veto), int(ok["decider_known"].sum()))
+    return veto
+
+
+# --------------------------------------------------------------------------- #
 # Kaydetme
 # --------------------------------------------------------------------------- #
-def save_outputs(map_df: pd.DataFrame, match_df: pd.DataFrame, output_dir: Path) -> None:
+def save_outputs(map_df: pd.DataFrame, match_df: pd.DataFrame, veto_df: pd.DataFrame, output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
-    map_path = output_dir / "maps_clean.parquet"
-    match_path = output_dir / "matches_summary.parquet"
-
-    map_df.to_parquet(map_path, index=False, engine="pyarrow")
-    match_df.to_parquet(match_path, index=False, engine="pyarrow")
-
-    logger.info("Kaydedildi -> %s (%.1f MB)", map_path, map_path.stat().st_size / 1e6)
-    logger.info("Kaydedildi -> %s (%.1f MB)", match_path, match_path.stat().st_size / 1e6)
+    paths = {
+        "maps_clean.parquet": map_df,
+        "matches_summary.parquet": match_df,
+        "match_veto.parquet": veto_df,
+    }
+    for fname, df in paths.items():
+        path = output_dir / fname
+        df.to_parquet(path, index=False, engine="pyarrow")
+        logger.info("Kaydedildi -> %s (%.1f MB)", path, path.stat().st_size / 1e6)
 
 
 # --------------------------------------------------------------------------- #
 # Ana pipeline
 # --------------------------------------------------------------------------- #
-def run(cfg: CleaningConfig) -> tuple[pd.DataFrame, pd.DataFrame]:
+def run(cfg: CleaningConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     data = load_all_sources(cfg)
     games = attach_tier_label(data["games"], cfg, data)
 
     map_df = build_map_level_table(games, cfg)
     match_df = build_match_summary_table(games)
+    veto_df = build_match_veto_table(games, map_df, match_df, cfg)
 
-    save_outputs(map_df, match_df, cfg.output_dir)
-    return map_df, match_df
+    save_outputs(map_df, match_df, veto_df, cfg.output_dir)
+    return map_df, match_df, veto_df
 
 
 def parse_args() -> argparse.Namespace:
