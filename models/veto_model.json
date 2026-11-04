@@ -1,0 +1,525 @@
+{
+  "model": {
+    "features": [
+      "log_share_own",
+      "log_share_opp",
+      "map_elo_diff",
+      "win_rate_diff",
+      "log_exp_own",
+      "log_exp_opp",
+      "h2h_played",
+      "log_popularity",
+      "is_new"
+    ],
+    "alpha": 5.0,
+    "l2": 1.0,
+    "w_ban": [
+      -1.1110085643729106,
+      0.3733510865068652,
+      -0.5349117372543085,
+      -0.02159742107429689,
+      -0.6352605833227438,
+      0.40514841105182997,
+      -0.10069107038958709,
+      0.32653238291501285,
+      -0.8291542606353869
+    ],
+    "w_pick": [
+      0.7845132265503307,
+      -0.0030438725090175625,
+      1.0999145523478322,
+      0.4386969340734199,
+      0.30825737351162386,
+      -0.23078359041598975,
+      0.17485424305794187,
+      -0.40425474378016457,
+      0.16766698079830042
+    ]
+  },
+  "eval_model": {
+    "features": [
+      "log_share_own",
+      "log_share_opp",
+      "map_elo_diff",
+      "win_rate_diff",
+      "log_exp_own",
+      "log_exp_opp",
+      "h2h_played",
+      "log_popularity",
+      "is_new"
+    ],
+    "alpha": 5.0,
+    "l2": 1.0,
+    "w_ban": [
+      -0.9930101454531891,
+      0.343191347456768,
+      -0.6620195075556818,
+      0.21328979312246119,
+      -0.7615430107910871,
+      0.43220965043049847,
+      -0.007774540412897963,
+      0.3517413552238723,
+      -0.856231758107358
+    ],
+    "w_pick": [
+      0.6879347134437345,
+      0.028843833102187084,
+      1.2089160594665418,
+      0.3330869767534308,
+      0.44048826102010213,
+      -0.26547164344952945,
+      0.20172651656607046,
+      -0.656998206941292,
+      -0.03158203258281577
+    ]
+  },
+  "formats": {
+    "1": [
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ],
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ],
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ]
+    ],
+    "3": [
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ],
+      [
+        "start",
+        "pick"
+      ],
+      [
+        "other",
+        "pick"
+      ],
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ]
+    ],
+    "5": [
+      [
+        "start",
+        "ban"
+      ],
+      [
+        "other",
+        "ban"
+      ],
+      [
+        "start",
+        "pick"
+      ],
+      [
+        "other",
+        "pick"
+      ],
+      [
+        "start",
+        "pick"
+      ],
+      [
+        "other",
+        "pick"
+      ]
+    ]
+  },
+  "train_range": [
+    "2024-01-24 14:00:00",
+    "2025-11-07 09:30:00"
+  ],
+  "val_range": [
+    "2025-11-07 13:10:00",
+    "2026-05-28 15:00:00"
+  ],
+  "test_range": [
+    "2026-05-28 21:00:00",
+    "2026-10-24 19:20:00"
+  ],
+  "final_fit_matches": 4406,
+  "validation": {
+    "n_matches": 611,
+    "mean_loglik": {
+      "uniform": -4.7996,
+      "popularity": -4.658,
+      "shares": -4.1286,
+      "full": -4.0589
+    },
+    "loglik_gain_of_full_vs": {
+      "uniform": {
+        "mean": 0.7407,
+        "ci95": [
+          0.657,
+          0.8259
+        ]
+      },
+      "popularity": {
+        "mean": 0.5991,
+        "ci95": [
+          0.5242,
+          0.6761
+        ]
+      },
+      "shares": {
+        "mean": 0.0697,
+        "ci95": [
+          0.0202,
+          0.1216
+        ]
+      }
+    },
+    "bo3": {
+      "n": 498,
+      "played_in_top3": {
+        "full": 0.6446,
+        "shares_model": 0.6309,
+        "share_sum_heuristic": 0.6335,
+        "popularity": 0.5733,
+        "random": 0.4286
+      },
+      "full_minus_heuristic": {
+        "mean": 0.011,
+        "ci95": [
+          -0.0134,
+          0.0355
+        ]
+      },
+      "top_lineup": {
+        "n": 487,
+        "mean_predicted": 0.1441,
+        "hit_rate": 0.1745,
+        "hit_minus_predicted": {
+          "mean": 0.0304,
+          "ci95": [
+            -0.002,
+            0.0631
+          ]
+        },
+        "random": 0.0286,
+        "calibration": [
+          {
+            "mean_pred": 0.078,
+            "observed": 0.066,
+            "n": 122
+          },
+          {
+            "mean_pred": 0.122,
+            "observed": 0.14,
+            "n": 121
+          },
+          {
+            "mean_pred": 0.158,
+            "observed": 0.221,
+            "n": 122
+          },
+          {
+            "mean_pred": 0.218,
+            "observed": 0.27,
+            "n": 122
+          }
+        ]
+      },
+      "pick_brier": {
+        "full": 0.17532,
+        "shares": 0.18018,
+        "popularity": 0.19728
+      },
+      "pick_calibration_full": [
+        {
+          "mean_pred": 0.068,
+          "observed": 0.034,
+          "n": 697
+        },
+        {
+          "mean_pred": 0.206,
+          "observed": 0.184,
+          "n": 697
+        },
+        {
+          "mean_pred": 0.289,
+          "observed": 0.319,
+          "n": 698
+        },
+        {
+          "mean_pred": 0.362,
+          "observed": 0.379,
+          "n": 696
+        },
+        {
+          "mean_pred": 0.502,
+          "observed": 0.511,
+          "n": 698
+        }
+      ],
+      "decider_accuracy": {
+        "n": 487,
+        "full": 0.2649,
+        "popularity": 0.1622,
+        "random": 0.1429
+      },
+      "veto_set_overlap_top3": {
+        "full": 0.6413,
+        "share_sum_heuristic": 0.629
+      }
+    },
+    "bo1": {
+      "n": 99,
+      "played_in_top1": {
+        "full": 0.1919,
+        "shares_model": 0.1616,
+        "share_sum_heuristic": 0.2323,
+        "popularity": 0.1212,
+        "random": 0.1429
+      },
+      "full_minus_heuristic": {
+        "mean": -0.0404,
+        "ci95": [
+          -0.1313,
+          0.0404
+        ]
+      },
+      "top_lineup": {
+        "n": 99,
+        "mean_predicted": 0.3179,
+        "hit_rate": 0.1919,
+        "hit_minus_predicted": {
+          "mean": -0.126,
+          "ci95": [
+            -0.1992,
+            -0.0492
+          ]
+        },
+        "random": 0.1429,
+        "calibration": [
+          {
+            "mean_pred": 0.249,
+            "observed": 0.2,
+            "n": 25
+          },
+          {
+            "mean_pred": 0.295,
+            "observed": 0.083,
+            "n": 24
+          },
+          {
+            "mean_pred": 0.327,
+            "observed": 0.24,
+            "n": 25
+          },
+          {
+            "mean_pred": 0.4,
+            "observed": 0.24,
+            "n": 25
+          }
+        ]
+      }
+    }
+  },
+  "test": {
+    "n_matches": 664,
+    "mean_loglik": {
+      "uniform": -4.0685,
+      "popularity": -3.9992,
+      "shares": -3.611,
+      "full": -3.5972
+    },
+    "loglik_gain_of_full_vs": {
+      "uniform": {
+        "mean": 0.4714,
+        "ci95": [
+          0.3988,
+          0.5411
+        ]
+      },
+      "popularity": {
+        "mean": 0.4021,
+        "ci95": [
+          0.3356,
+          0.4694
+        ]
+      },
+      "shares": {
+        "mean": 0.0138,
+        "ci95": [
+          -0.0331,
+          0.0622
+        ]
+      }
+    },
+    "bo3": {
+      "n": 528,
+      "played_in_top3": {
+        "full": 0.601,
+        "shares_model": 0.5928,
+        "share_sum_heuristic": 0.5912,
+        "popularity": 0.5095,
+        "random": 0.4286
+      },
+      "full_minus_heuristic": {
+        "mean": 0.0098,
+        "ci95": [
+          -0.0133,
+          0.0319
+        ]
+      },
+      "top_lineup": {
+        "n": 251,
+        "mean_predicted": 0.1487,
+        "hit_rate": 0.1474,
+        "hit_minus_predicted": {
+          "mean": -0.0013,
+          "ci95": [
+            -0.0439,
+            0.0429
+          ]
+        },
+        "random": 0.0286,
+        "calibration": [
+          {
+            "mean_pred": 0.089,
+            "observed": 0.063,
+            "n": 63
+          },
+          {
+            "mean_pred": 0.128,
+            "observed": 0.145,
+            "n": 62
+          },
+          {
+            "mean_pred": 0.16,
+            "observed": 0.159,
+            "n": 63
+          },
+          {
+            "mean_pred": 0.217,
+            "observed": 0.222,
+            "n": 63
+          }
+        ]
+      },
+      "pick_brier": {
+        "full": 0.18408,
+        "shares": 0.18518,
+        "popularity": 0.20168
+      },
+      "pick_calibration_full": [
+        {
+          "mean_pred": 0.074,
+          "observed": 0.066,
+          "n": 739
+        },
+        {
+          "mean_pred": 0.207,
+          "observed": 0.219,
+          "n": 739
+        },
+        {
+          "mean_pred": 0.291,
+          "observed": 0.31,
+          "n": 739
+        },
+        {
+          "mean_pred": 0.362,
+          "observed": 0.352,
+          "n": 739
+        },
+        {
+          "mean_pred": 0.495,
+          "observed": 0.481,
+          "n": 740
+        }
+      ],
+      "decider_accuracy": {
+        "n": 251,
+        "full": 0.255,
+        "popularity": 0.2629,
+        "random": 0.1429
+      },
+      "veto_set_overlap_top3": {
+        "full": 0.6162,
+        "share_sum_heuristic": 0.5989
+      }
+    },
+    "bo1": {
+      "n": 123,
+      "played_in_top1": {
+        "full": 0.2927,
+        "shares_model": 0.2764,
+        "share_sum_heuristic": 0.2683,
+        "popularity": 0.2033,
+        "random": 0.1429
+      },
+      "full_minus_heuristic": {
+        "mean": 0.0244,
+        "ci95": [
+          -0.0569,
+          0.1057
+        ]
+      },
+      "top_lineup": {
+        "n": 123,
+        "mean_predicted": 0.2953,
+        "hit_rate": 0.2927,
+        "hit_minus_predicted": {
+          "mean": -0.0026,
+          "ci95": [
+            -0.0781,
+            0.0774
+          ]
+        },
+        "random": 0.1429,
+        "calibration": [
+          {
+            "mean_pred": 0.218,
+            "observed": 0.258,
+            "n": 31
+          },
+          {
+            "mean_pred": 0.268,
+            "observed": 0.267,
+            "n": 30
+          },
+          {
+            "mean_pred": 0.316,
+            "observed": 0.258,
+            "n": 31
+          },
+          {
+            "mean_pred": 0.378,
+            "observed": 0.387,
+            "n": 31
+          }
+        ]
+      }
+    }
+  }
+}
