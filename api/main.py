@@ -338,9 +338,10 @@ def health():
 
 @app.get("/api/v1/teams", response_model=TeamsResponse)
 def list_teams():
-    """Frontend'de (React Native / web) takım seçim dropdown'ı için kullanılabilir."""
+    """Takım seçim listesi: verideki son 120 günde maça çıkmış takımlar (bkz. src/predict.py
+    active_team_window_days). Tahmin endpoint'leri verideki her takımı kabul ediyor."""
     predictor: Predictor = state["predictor"]
-    teams = sorted(predictor.known_teams)
+    teams = sorted(predictor.active_teams)
     return TeamsResponse(count=len(teams), teams=teams)
 
 
@@ -372,7 +373,7 @@ def model_info():
 def predict_match(request: PredictRequest):
     predictor: Optional[Predictor] = state.get("predictor")
     if predictor is None:
-        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi, birazdan tekrar dene.")
+        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi; birazdan tekrar denenebilir.")
 
     if request.team1.strip() == request.team2.strip():
         raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
@@ -386,7 +387,7 @@ def predict_match(request: PredictRequest):
     # API'de yazım hatası sessizce anlamsız bir tahmine dönüşmesin diye reddediyoruz.
     unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
     if unknown:
-        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Listeden seç.")
+        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
 
     try:
         result = predictor.predict(
@@ -416,7 +417,7 @@ def predict_series(request: SeriesRequest):
     haritalarla seri olasılığı, 'series_overall' dizilim belirsizliği dahil olanı."""
     predictor: Optional[Predictor] = state.get("predictor")
     if predictor is None:
-        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi, birazdan tekrar dene.")
+        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi; birazdan tekrar denenebilir.")
     if predictor.veto_model is None:
         raise HTTPException(status_code=503, detail="Seri tahmini şu an kullanılamıyor (veto modeli yüklü değil).")
 
@@ -426,7 +427,7 @@ def predict_series(request: SeriesRequest):
         raise HTTPException(status_code=400, detail="best_of yalnızca 1, 3 veya 5 olabilir.")
     unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
     if unknown:
-        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Listeden seç.")
+        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
 
     try:
         result = predictor.predict_series(team1=request.team1, team2=request.team2,

@@ -24,7 +24,7 @@ FastAPI endpoint, with predictions logged to a Postgres database (Supabase) so t
 can be reviewed later.
 
 ```
-raw CSVs (HLTV match history)
+raw CSVs (pro match history)
    │
    ▼
 src/eda_cleaning.py   →  cleaning, schema validation, leakage-aware target derivation
@@ -102,7 +102,7 @@ below for an honest discussion of what this model can and cannot do.
 
 ## Data
 
-Source: HLTV professional match history (tier 1–3), covering **5,903 matches /
+Source: professional CS2 match history (tier 1–3), covering **5,903 matches /
 12,235 played maps** across **483 teams** and **1,566 players**, from
 **Oct 25, 2023 to Oct 24, 2026**.
 
@@ -212,7 +212,7 @@ Web UI at `http://localhost:8000/`, interactive docs at `http://localhost:8000/d
 |---|---|
 | `GET /` | Web UI (`web/index.html`) |
 | `GET /health` | Service health check |
-| `GET /api/v1/teams` | List of known team names |
+| `GET /api/v1/teams` | Teams that played in the last 120 days of the data (predictions still accept any team in the data) |
 | `GET /api/v1/maps` | Active map pool (maps played in the last 60 days) |
 | `GET /api/v1/model` | Model name, data range and held-out test metrics |
 | `POST /api/v1/predict` | Predict one map; logs to Supabase if configured |
@@ -396,7 +396,7 @@ Worth being upfront about what this model can't do, not just what it can.
 ## Data source
 
 The dataset is [Counter-Strike Pro Matches on Kaggle](https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches)
-by ektarr, originally compiled from HLTV.org professional match history and licensed
+by ektarr, licensed
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). A copy of the CSVs
 is included under `data/raw/`; the Kaggle page has the latest version.
 

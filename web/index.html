@@ -105,13 +105,10 @@
   .side .pct { font-size: 2.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
   #side1 .pct { color: var(--t1); }
   #side2 .pct { color: var(--t2); }
-  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 10px 0 14px; background: var(--line); }
+  .bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; margin: 10px 0 0; background: var(--line); }
   .bar div { transition: width 0.4s ease; }
   #bar1 { background: var(--t1); }
   #bar2 { background: var(--t2); }
-  #summary, #scores { margin: 0; }
-  #scores { margin-top: 4px; font-variant-numeric: tabular-nums; }
-  #overall { margin: 8px 0 0; font-size: 0.85rem; color: var(--muted); }
 
   footer { margin-top: 28px; font-size: 0.8rem; color: var(--muted); }
   footer p { margin: 0 0 6px; }
@@ -155,7 +152,6 @@
         <label><input type="radio" name="bo" value="5"><span>Bo5</span></label>
       </div>
     </fieldset>
-    <p class="hint" id="pool-hint"></p>
     <button type="submit" id="submit" disabled>Yükleniyor…</button>
     <p id="error" role="alert" hidden></p>
   </form>
@@ -163,7 +159,7 @@
   <section id="result" class="card" aria-live="polite" hidden>
     <div class="lineup-head">
       <h2 id="lineup-title"></h2>
-      <button type="button" id="reset" hidden>Model tahminine dön</button>
+      <button type="button" id="reset" hidden>Model tahminini göster</button>
     </div>
     <p id="lineup-prob"></p>
     <table>
@@ -180,15 +176,12 @@
       <div class="side" id="side2"><span class="name"></span><span class="pct"></span></div>
     </div>
     <div class="bar"><div id="bar1"></div><div id="bar2"></div></div>
-    <p id="summary"></p>
-    <p id="scores"></p>
-    <p id="overall"></p>
   </section>
 
   <footer>
     <p id="model-info"></p>
-    <p>CS2 yüksek varyanslı bir oyun; tahminleri kesin sonuç değil, olasılık olarak yorumla.</p>
-    <p>Veri: <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle; aslen HLTV.org) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
+    <p>CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.</p>
+    <p>Veri: <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
     <p><a href="docs">API dokümantasyonu</a> · <a href="https://github.com/Daisyhaxx/fragpredict-engine" target="_blank" rel="noopener">GitHub</a></p>
   </footer>
 </main>
@@ -247,20 +240,18 @@
         list.appendChild(opt);
       }
       activeMaps = maps.maps;
-      $("pool-hint").textContent =
-        `${teams.count} takım · Aktif harita havuzu ${fmtDate(maps.as_of)} itibarıyla: ${maps.maps.join(", ")}.`;
 
       const m = info.test_metrics;
+      // Doğruluk, modelin eğitimde görmediği dönemde ölçüldü (bkz. README "Results")
       $("model-info").textContent =
-        `Harita modeli: ${info.model} · Veri: ${fmtDate(info.data_from)} – ${fmtDate(info.data_to)} · ` +
-        `Görülmemiş test döneminde (${fmtDate(info.test_from)} – ${fmtDate(info.test_to)}) ` +
-        `harita başına doğruluk ${pct.format(m["accuracy_at_0.5"])}, ROC-AUC ${num.format(m.roc_auc)}.`;
+        `Veri: ${fmtDate(info.data_from)} – ${fmtDate(info.data_to)} · ` +
+        `Görülmemiş maçlarda harita başına doğruluk ${pct.format(m["accuracy_at_0.5"])}, ROC-AUC ${num.format(m.roc_auc)}.`;
 
       $("submit").disabled = false;
       $("submit").textContent = "Tahmin et";
     } catch (err) {
       $("submit").textContent = "Yüklenemedi";
-      showError(`Veriler yüklenemedi: ${err.message}. Sayfayı yenilemeyi dene.`);
+      showError(`Veriler yüklenemedi: ${err.message}. Sayfa yenilenerek tekrar denenebilir.`);
     }
   }
 
@@ -292,10 +283,9 @@
     }
   }
 
-  function roleLabel(role, bestOf) {
-    if (bestOf === 1) return "Kalan harita";
-    if (role === "pick") return "Seçilen";
-    return bestOf === 3 ? "Decider (1-1 olursa)" : "Decider (2-2 olursa)";
+  function roleLabel(role, bestOf, index) {
+    if (bestOf === 1) return "Harita";
+    return role === "pick" ? `${index + 1}. harita` : "Decider";
   }
 
   function miniBar(p1) {
@@ -318,7 +308,7 @@
 
   function render(r) {
     const n = r.lineup.length;
-    $("lineup-title").textContent = r.lineup_source === "model" ? "Modelin tahmini: gelecek haritalar" : "Senin seçtiğin haritalar";
+    $("lineup-title").textContent = r.lineup_source === "model" ? "Modelin tahmini: gelecek haritalar" : "Elle seçilen haritalar";
     $("reset").hidden = r.lineup_source === "model";
 
     const what = n === 1 ? "Bu haritanın kalma olasılığı" : `Bu ${COUNT_WORDS[n]} haritanın birlikte gelme olasılığı`;
@@ -339,7 +329,7 @@
       const tr = document.createElement("tr");
       const role = document.createElement("td");
       role.className = "role";
-      role.textContent = roleLabel(m.role, r.best_of);
+      role.textContent = roleLabel(m.role, r.best_of, i);
 
       const mapCell = document.createElement("td");
       const select = document.createElement("select");
@@ -366,9 +356,9 @@
       rows.appendChild(tr);
     });
     $("lineup-hint").textContent = n === 1
-      ? "Gelme: haritanın banlardan sonra kalma olasılığı. Haritayı listeden değiştirebilirsin."
-      : "Gelme: haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı. Pick sırası ve hangi " +
-        "pick'i hangi takımın yaptığı tahmin edilmiyor: vetoya kimin başladığı veride yok. Haritaları listeden değiştirebilirsin.";
+      ? "Gelme: haritanın banlardan sonra kalma olasılığı. Harita listeden değiştirilebilir."
+      : "Gelme: haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı. Harita sırası tahmin edilmez. " +
+        "Haritalar listeden değiştirilebilir.";
 
     const s = r.series;
     $("series-title").textContent = n === 1 ? "Bu haritada" : "Bu haritalar oynanırsa seri";
@@ -378,18 +368,6 @@
     $("side2").querySelector(".pct").textContent = pct.format(s.team2_win_probability);
     $("bar1").style.width = `${s.team1_win_probability * 100}%`;
     $("bar2").style.width = `${s.team2_win_probability * 100}%`;
-    const top = Math.max(s.team1_win_probability, s.team2_win_probability);
-    $("summary").textContent = top < 0.55
-      ? "Başa baş: model iki takımı neredeyse eşit görüyor."
-      : `Favori: ${s.predicted_winner}`;
-    $("scores").hidden = n === 1;
-    $("scores").textContent = "Skor: " +
-      s.score_probabilities.map((x) => `${x.score} ${pct0.format(x.probability)}`).join(" · ");
-
-    const o = r.series_overall;
-    $("overall").textContent = n === 1
-      ? `Harita belli değilken (modelin tüm olası haritaları üzerinden): ${r.team1} ${pct.format(o.team1_win_probability)} · ${r.team2} ${pct.format(o.team2_win_probability)}`
-      : `Haritalar belli değilken (modelin tüm olası dizilimleri üzerinden): ${r.team1} ${pct.format(o.team1_win_probability)} · ${r.team2} ${pct.format(o.team2_win_probability)}`;
     $("result").hidden = false;
   }
 
@@ -413,9 +391,9 @@
     const team1 = $("team1").value.trim();
     const team2 = $("team2").value.trim();
     const unknown = [team1, team2].filter((t) => !knownTeams.has(t));
-    if (!team1 || !team2) return showError("İki takımı da seç.");
-    if (unknown.length) return showError(`Listede olmayan takım: ${unknown.join(", ")}. Yazmaya başlayıp listeden seç.`);
-    if (team1 === team2) return showError("Aynı takımı iki kez seçemezsin.");
+    if (!team1 || !team2) return showError("İki takım da seçilmeli.");
+    if (unknown.length) return showError(`Listede olmayan takım: ${unknown.join(", ")}. Takımlar listeden seçilmeli.`);
+    if (team1 === team2) return showError("Aynı takım iki kez seçilemez.");
     requestSeries(team1, team2, selectedBestOf(), null);
   });
 

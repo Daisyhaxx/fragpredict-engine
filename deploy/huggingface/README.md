@@ -18,7 +18,7 @@ bir makine öğrenmesi modeli. Kaynak kod ve model detayları: https://github.co
 
 Model, ektarr'ın Kaggle'da yayımladığı
 [Counter-Strike Pro Matches](https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches)
-veri setiyle (aslen HLTV.org maç geçmişi) eğitildi. Veri seti
+veri setiyle eğitildi. Veri seti
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) lisanslı.
 
 Bu Space'teki `data/processed/` dosyaları (`maps_clean.parquet`,

@@ -24,7 +24,7 @@ bir FastAPI endpoint'i üzerinden sunuluyor, tahminler de daha sonra incelenebil
 diye bir Postgres veritabanına (Supabase) kaydediliyor.
 
 ```
-ham CSV'ler (HLTV maç geçmişi)
+ham CSV'ler (profesyonel maç geçmişi)
    │
    ▼
 src/eda_cleaning.py   →  temizlik, şema doğrulama, sızıntı-güvenli hedef türetme
@@ -104,7 +104,7 @@ neleri yapamadığına dair dürüst bir tartışma için aşağıdaki
 
 ## Veri
 
-Kaynak: HLTV profesyonel maç geçmişi (tier 1-3), **5.903 maç / 12.235 oynanan
+Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **5.903 maç / 12.235 oynanan
 harita**, **483 takım** ve **1.566 oyuncu**, **25 Ekim 2023 – 24 Ekim 2026**
 aralığında.
 
@@ -217,7 +217,7 @@ Web arayüzü: `http://localhost:8000/`, interaktif dokümantasyon: `http://loca
 |---|---|
 | `GET /` | Web arayüzü (`web/index.html`) |
 | `GET /health` | Servis sağlık kontrolü |
-| `GET /api/v1/teams` | Bilinen takım isimleri listesi |
+| `GET /api/v1/teams` | Verinin son 120 gününde maça çıkmış takımlar (tahmin yine verideki her takım için yapılabilir) |
 | `GET /api/v1/maps` | Aktif harita havuzu (son 60 günde oynanan haritalar) |
 | `GET /api/v1/model` | Model adı, veri aralığı ve görülmemiş test metrikleri |
 | `POST /api/v1/predict` | Tek harita tahmini üretir; yapılandırılmışsa Supabase'e loglar |
@@ -405,7 +405,7 @@ Modelin ne yapamadığını da açıkça söylemekte fayda var, sadece ne yaptı
 ## Veri Kaynağı
 
 Veri seti, ektarr'ın [Kaggle'daki Counter-Strike Pro Matches](https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches)
-veri seti. Aslen HLTV.org profesyonel maç geçmişinden derlenmiş ve
+veri seti,
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) lisanslı. CSV'lerin bir
 kopyası `data/raw/` altında bulunuyor; en güncel sürüm Kaggle sayfasında.
 

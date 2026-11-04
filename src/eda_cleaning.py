@@ -25,7 +25,7 @@ VERİ SETİ HAKKINDA KRİTİK NOTLAR (EDA sırasında keşfedildi):
     4. *** ÖNEMLİ DÜZELTME (ilk EDA'da yanlış varsayılmıştı) ***
        team_id bu veri setinde İSTİKRARLI bir takım kimliği DEĞİLDİR — aynı takım
        (ör. Natus Vincere) yüzlerce maçında onlarca farklı team_id ile görünüyor
-       (muhtemelen HLTV'nin etkinlik/kadro bazlı iç kaydı). Buna karşın player_id
+       (muhtemelen kaynağın etkinlik/kadro bazlı iç kaydı). Buna karşın player_id
        oyuncu bazında tamamen stabildir. Bu yüzden takım bazlı rolling feature'larda
        (form, map advantage, H2H) grup anahtarı team_id DEĞİL, takım İSMİ olmalı;
        oyuncu bazlı feature'larda (firepower) ise player_id güvenle kullanılabilir.

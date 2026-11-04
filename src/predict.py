@@ -83,6 +83,9 @@ class PredictConfig:
     # en az active_pool_min_plays kez oynanmış haritalar.
     active_pool_window_days: int = 60
     active_pool_min_plays: int = 3
+    # Arayüzün takım listesi: verideki son maçtan geriye bu kadar gün içinde en az bir maça
+    # çıkmış takımlar. Tahmin yine verideki her takım için yapılabilir.
+    active_team_window_days: int = 120
 
 
 def compute_active_map_pool(maps: pd.DataFrame, window_days: int, min_plays: int) -> tuple[set, pd.Timestamp]:
@@ -203,6 +206,14 @@ class Predictor:
         inactive = sorted(self.known_maps - self.active_maps)
         if inactive:
             logger.info("Havuz dışı (geçmişte var, artık oynanmıyor): %s", inactive)
+
+        # Referans bugün değil verideki son maç (harita havuzuyla aynı): veri güncellenmezse
+        # liste günler geçtikçe kendiliğinden boşalmasın.
+        last_match = self.current_state["last_match_datetime"]
+        cutoff = self.map_pool_as_of - pd.Timedelta(days=self.cfg.active_team_window_days)
+        self.active_teams = set(last_match[last_match >= cutoff].index)
+        logger.info("Aktif takım: %d / %d (son %d günde maça çıkanlar).", len(self.active_teams),
+                    len(self.known_teams), self.cfg.active_team_window_days)
 
         # Seri tahmini için: havuzdaki her haritada takım durumu (veto feature'ları)
         self.map_context = MapContext(maps)
