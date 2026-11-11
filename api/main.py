@@ -22,7 +22,11 @@ Ortam değişkenleri (.env dosyasından okunur, bkz. .env.example):
 
 Çalıştırma:
     uvicorn api.main:app --reload --port 8000
-    Sonra: http://localhost:8000/docs (Swagger UI, otomatik oluşur)
+    Sonra: http://localhost:8000/docs (API dokümantasyonu, web/docs.html)
+
+API dokümantasyonu FastAPI'nin hazır Swagger/ReDoc sayfaları değil, sitenin tasarımındaki
+web/docs.html: alanları ve açıklamaları /openapi.json'dan okur. Bu yüzden aşağıdaki
+şemalardaki description'lar ve endpoint açıklamaları herkese açık dokümanın metnidir.
 """
 
 from __future__ import annotations
@@ -60,7 +64,7 @@ logger = logging.getLogger("api")
 # --------------------------------------------------------------------------- #
 state: dict = {"predictor": None, "supabase": None}
 
-WEB_INDEX = Path(__file__).resolve().parent.parent / "web" / "index.html"
+WEB_DIR = Path(__file__).resolve().parent.parent / "web"
 
 
 def _init_supabase():
@@ -94,10 +98,18 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="CS2 Match Prediction Engine",
-    description="Profesyonel CS2 maçları için harita-bazlı galibiyet olasılığı tahmini.",
+    title="FragPredict API",
+    description="Profesyonel CS2 maçlarında harita dizilimi, harita ve seri tahmini.",
     version="1.0.0",
     lifespan=lifespan,
+    # Hazır Swagger UI / ReDoc yerine /docs'ta kendi sayfamız (web/docs.html) var.
+    docs_url=None,
+    redoc_url=None,
+    openapi_tags=[
+        {"name": "Tahmin", "description": "Maç ve seri tahminleri."},
+        {"name": "Veri", "description": "Tahmin isteklerinde kullanılacak takım ve harita adları, model bilgisi."},
+        {"name": "Durum", "description": "Servisin çalışıp çalışmadığı."},
+    ],
 )
 
 # React Native / web dashboard'un farklı origin'lerden erişebilmesi için.
@@ -113,95 +125,124 @@ app.add_middleware(
 # --------------------------------------------------------------------------- #
 # Şemalar
 # --------------------------------------------------------------------------- #
+# Açıklamalar herkese açık API dokümanında (/docs) aynen görünür.
+TEAM_HINT = "`GET /api/v1/teams` listesindeki yazımla aynı olmalı."
+P1 = "team1'in kazanma olasılığı (0–1)."
+
+
 class PredictRequest(BaseModel):
-    team1: str = Field(..., examples=["Team Vitality"])
-    team2: str = Field(..., examples=["Natus Vincere"])
-    map_name: str = Field(..., examples=["Mirage"], alias="map")
-    tier: str = Field(default="tier1", examples=["tier1"])
-    best_of: int = Field(default=3, examples=[3])
+    team1: str = Field(..., examples=["Team Vitality"], description=f"Birinci takım. {TEAM_HINT}")
+    team2: str = Field(..., examples=["Natus Vincere"], description=f"İkinci takım. {TEAM_HINT}")
+    map_name: str = Field(..., examples=["Mirage"], alias="map",
+                          description="Harita. `GET /api/v1/maps` listesindeki aktif havuzdan olmalı.")
+    tier: str = Field(default="tier1", examples=["tier1"], description="Maçın seviyesi: `tier1`, `tier2` ya da `tier3`.")
+    best_of: int = Field(default=3, examples=[3], description="Seri formatı: 1, 3 ya da 5.")
 
     model_config = {"populate_by_name": True}
 
 
 class PredictResponse(BaseModel):
-    team1: str
-    team2: str
-    map: str
-    tier: str
-    best_of: int
-    team1_win_probability: float
-    team2_win_probability: float
-    predicted_winner: str
-    model: str
-    logged_to_db: bool
+    team1: str = Field(description="İstekteki birinci takım.")
+    team2: str = Field(description="İstekteki ikinci takım.")
+    map: str = Field(description="Harita.")
+    tier: str = Field(description="İstekteki seviye.")
+    best_of: int = Field(description="İstekteki format.")
+    team1_win_probability: float = Field(description=f"Bu haritada {P1}")
+    team2_win_probability: float = Field(description="1 − team1_win_probability.")
+    predicted_winner: str = Field(description="Kazanma olasılığı yüksek olan takım.")
+    model: str = Field(description="Tahmini üreten model.")
+    logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
+                                           "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
 
 class SeriesRequest(BaseModel):
-    team1: str = Field(..., examples=["Team Vitality"])
-    team2: str = Field(..., examples=["Natus Vincere"])
-    best_of: int = Field(default=3, examples=[3])
-    # Verilmezse dizilimi veto modeli seçer. Elle: pick'ler, en sonda decider (Bo1: tek harita).
-    maps: Optional[list[str]] = Field(default=None, examples=[None, ["Mirage", "Inferno", "Nuke"]])
+    team1: str = Field(..., examples=["Team Vitality"], description=f"Birinci takım. {TEAM_HINT}")
+    team2: str = Field(..., examples=["Natus Vincere"], description=f"İkinci takım. {TEAM_HINT}")
+    best_of: int = Field(default=3, examples=[3], description="Seri formatı: 1, 3 ya da 5.")
+    maps: Optional[list[str]] = Field(
+        default=None, examples=[None, ["Mirage", "Inferno", "Nuke"]],
+        description="İsteğe bağlı. Verilmezse haritaları model seçer. Elle dizilim için Bo1'de 1, Bo3'te 3, "
+                    "Bo5'te 5 farklı harita: önce pick'ler, en sonda decider; örneğin "
+                    "`[\"Mirage\", \"Inferno\", \"Nuke\"]`. Haritalar aktif havuzdan olmalı.")
 
 
 class ScoreProbability(BaseModel):
-    score: str  # team1-team2, ör. "2-1"
-    probability: float
+    score: str = Field(description="Seri skoru, team1–team2 sırasıyla; örneğin `2-1`.")
+    probability: float = Field(description="Bu skorla bitme olasılığı.")
 
 
 class LineupMap(BaseModel):
-    map: str
-    role: Literal["pick", "decider"]  # Bo1'de tek harita: banlardan kalan (decider)
-    in_veto_probability: Optional[float]  # bu haritanın gelme olasılığı (havuz dışıysa yok)
-    team1_win_probability: float          # bu haritada team1'in kazanma olasılığı
+    map: str = Field(description="Harita.")
+    role: Literal["pick", "decider"] = Field(
+        description="`pick` ya da `decider`. Bo1'deki tek harita banlardan kalan haritadır ve `decider` sayılır.")
+    in_veto_probability: Optional[float] = Field(
+        description="Haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı; Bo1'de banlardan sonra "
+                    "kalma olasılığı. Harita veto havuzunda değilse `null`.")
+    team1_win_probability: float = Field(description=f"Bu harita oynanırsa {P1}")
 
 
 class SeriesOutcome(BaseModel):
-    team1_win_probability: float
-    team2_win_probability: float
-    predicted_winner: str
-    score_probabilities: list[ScoreProbability]
+    team1_win_probability: float = Field(description=f"Seride {P1}")
+    team2_win_probability: float = Field(description="1 − team1_win_probability.")
+    predicted_winner: str = Field(description="Seriyi kazanma olasılığı yüksek olan takım.")
+    score_probabilities: list[ScoreProbability] = Field(description="Olası seri skorları.")
 
 
 class MapProbability(BaseModel):
-    map: str
-    played_probability: float     # haritanın gerçekten oynanma olasılığı (decider 1-1 olmazsa oynanmaz)
-    in_veto_probability: float    # vetodan çıkma (pick ya da decider) olasılığı
-    team1_win_probability: float  # bu haritada oynanırsa team1'in kazanma olasılığı
+    map: str = Field(description="Harita.")
+    played_probability: float = Field(
+        description="Haritanın bu seride oynanma olasılığı. Decider ancak seri son haritaya kalırsa oynanır.")
+    in_veto_probability: float = Field(description="Haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı.")
+    team1_win_probability: float = Field(description=f"Bu harita oynanırsa {P1}")
 
 
 class SeriesResponse(BaseModel):
-    team1: str
-    team2: str
-    best_of: int
-    lineup_source: Literal["model", "manual"]
-    lineup: list[LineupMap]
-    lineup_probability: Optional[float]  # bu harita kümesinin (sırasız) birlikte gelme olasılığı
-    series: SeriesOutcome                # bu haritalar oynanırsa
-    series_overall: SeriesOutcome        # dizilim belirsizliği dahil
-    maps: list[MapProbability]
-    model: str
-    logged_to_db: bool
+    team1: str = Field(description="İstekteki birinci takım.")
+    team2: str = Field(description="İstekteki ikinci takım.")
+    best_of: int = Field(description="İstekteki format.")
+    lineup_source: Literal["model", "manual"] = Field(
+        description="`model`: haritaları model seçti. `manual`: istekteki `maps` kullanıldı.")
+    lineup: list[LineupMap] = Field(
+        description="Gelecek haritalar: önce pick'ler, en sonda decider. Pick'lerin oynanma sırası tahmin edilmez.")
+    lineup_probability: Optional[float] = Field(
+        description="Bu harita kümesinin (sırası önemsiz) birlikte gelme olasılığı. Elle verilen haritalardan "
+                    "biri veto havuzunda değilse `null`.")
+    series: SeriesOutcome = Field(description="`lineup`'taki haritalar oynanırsa seri sonucu.")
+    series_overall: SeriesOutcome = Field(
+        description="Haritalar henüz belli değilken seri sonucu: olası bütün dizilimlerin olasılıklarıyla ağırlıklı ortalama.")
+    maps: list[MapProbability] = Field(description="Veto havuzundaki her harita, gelme olasılığına göre sıralı.")
+    model: str = Field(description="Tahmini üreten modeller.")
+    logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
+                                           "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
 
 class TeamsResponse(BaseModel):
-    count: int
-    teams: list[str]
+    count: int = Field(description="Takım sayısı.")
+    teams: list[str] = Field(description="Verideki son maçtan geriye 120 gün içinde maça çıkmış takımlar, alfabetik. "
+                                         "Tahmin uç noktaları verideki daha eski takımları da kabul eder.")
 
 
 class MapsResponse(BaseModel):
-    count: int
-    maps: list[str]
-    as_of: str  # aktif havuzun hesaplandığı tarih (verideki son maç)
+    count: int = Field(description="Harita sayısı.")
+    maps: list[str] = Field(description="Aktif harita havuzu: son 60 günde oynanmış haritalar, alfabetik.")
+    as_of: str = Field(description="Havuzun hesaplandığı tarih (verideki son maç), YYYY-AA-GG.")
 
 
 class ModelInfoResponse(BaseModel):
-    model: str
-    data_from: str
-    data_to: str
-    test_from: str
-    test_to: str
-    test_metrics: dict[str, float]
+    model: str = Field(description="Harita tahmin modeli.")
+    data_from: str = Field(description="Eğitim verisinin başlangıç tarihi.")
+    data_to: str = Field(description="Eğitim verisinin bitiş tarihi.")
+    test_from: str = Field(description="Değerlendirme döneminin başlangıcı.")
+    test_to: str = Field(description="Değerlendirme döneminin bitişi.")
+    test_metrics: dict[str, float] = Field(
+        description="Modelin eğitimde görmediği değerlendirme döneminde harita başına ölçülen metrikler "
+                    "(`roc_auc`, `log_loss`, `brier_score`, `accuracy_at_0.5`).")
+
+
+class HealthResponse(BaseModel):
+    status: str = Field(description="Servis çalışıyorsa `ok`.")
+    predictor_loaded: bool = Field(description="Model yüklü mü.")
+    supabase_connected: bool = Field(description="Tahmin kaydı açık mı.")
 
 
 # --------------------------------------------------------------------------- #
@@ -324,39 +365,47 @@ def _log_series_to_supabase(result: dict) -> bool:
 @app.get("/", include_in_schema=False)
 def web_ui():
     """Test edenler için tek sayfalık arayüz (web/index.html) -- aşağıdaki API'yi kullanır."""
-    return FileResponse(WEB_INDEX)
+    return FileResponse(WEB_DIR / "index.html")
 
 
-@app.get("/health")
+@app.get("/docs", include_in_schema=False)
+def api_docs():
+    """API dokümantasyonu (web/docs.html): /openapi.json'u okuyup sitenin tasarımında gösterir."""
+    return FileResponse(WEB_DIR / "docs.html")
+
+
+@app.get("/health", response_model=HealthResponse, tags=["Durum"], summary="Servis durumu")
 def health():
-    return {
-        "status": "ok",
-        "predictor_loaded": state.get("predictor") is not None,
-        "supabase_connected": state.get("supabase") is not None,
-    }
+    return HealthResponse(
+        status="ok",
+        predictor_loaded=state.get("predictor") is not None,
+        supabase_connected=state.get("supabase") is not None,
+    )
 
 
-@app.get("/api/v1/teams", response_model=TeamsResponse)
+# Takım listesi: src/predict.py active_team_window_days (son 120 gün). Tahmin endpoint'leri
+# verideki her takımı kabul ediyor.
+@app.get("/api/v1/teams", response_model=TeamsResponse, tags=["Veri"], summary="Takımlar",
+         description="Takım seçimi için güncel takım listesi. Tahmin isteklerindeki takım adları buradaki yazımla aynı olmalı.")
 def list_teams():
-    """Takım seçim listesi: verideki son 120 günde maça çıkmış takımlar (bkz. src/predict.py
-    active_team_window_days). Tahmin endpoint'leri verideki her takımı kabul ediyor."""
     predictor: Predictor = state["predictor"]
     teams = sorted(predictor.active_teams)
     return TeamsResponse(count=len(teams), teams=teams)
 
 
-@app.get("/api/v1/maps", response_model=MapsResponse)
+# Sadece AKTİF harita havuzu: src/predict.py compute_active_map_pool. Havuzdan çıkanlar listelenmez.
+@app.get("/api/v1/maps", response_model=MapsResponse, tags=["Veri"], summary="Haritalar",
+         description="Aktif harita havuzu. Harita adları tahmin isteklerinde buradaki yazımla verilmeli.")
 def list_maps():
-    """Sadece AKTİF harita havuzunu döner (son 60 günde oynanan haritalar, bkz.
-    src/predict.py compute_active_map_pool). Havuzdan çıkan haritalar listelenmez."""
     predictor: Predictor = state["predictor"]
     maps = sorted(predictor.active_maps)
     return MapsResponse(count=len(maps), maps=maps, as_of=str(predictor.map_pool_as_of.date()))
 
 
-@app.get("/api/v1/model", response_model=ModelInfoResponse)
+# Arayüzün altındaki model/veri özeti (model_metadata.json'dan).
+@app.get("/api/v1/model", response_model=ModelInfoResponse, tags=["Veri"], summary="Model bilgisi",
+         description="Modelin eğitildiği veri aralığı ve eğitimde görmediği dönemde ölçülen başarısı.")
 def model_info():
-    """Arayüzün altında gösterilen model/veri özeti (model_metadata.json'dan)."""
     meta = state["predictor"].metadata
     metrics = meta["test_metrics_calibrated"]
     return ModelInfoResponse(
@@ -369,7 +418,43 @@ def model_info():
     )
 
 
-@app.post("/api/v1/predict", response_model=PredictResponse)
+# Veto modeli hangi haritaların geleceğini (maps verilmezse), harita modeli her haritayı kimin
+# kazanacağını tahmin eder (bkz. src/veto.py, src/series.py).
+@app.post("/api/v1/predict-series", response_model=SeriesResponse, tags=["Tahmin"],
+          summary="Seri ve harita dizilimi",
+          description="İki takım ve format verildiğinde hangi haritaların geleceğini, her haritayı hangi takımın "
+                      "kazanacağını ve seriyi kimin alacağını tahmin eder. `maps` verilirse modelin dizilimi "
+                      "yerine o haritalar kullanılır. Takımların sırası sonucu değiştirmez.")
+def predict_series(request: SeriesRequest):
+    predictor: Optional[Predictor] = state.get("predictor")
+    if predictor is None:
+        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi; birazdan tekrar denenebilir.")
+    if predictor.veto_model is None:
+        raise HTTPException(status_code=503, detail="Seri tahmini şu an kullanılamıyor (veto modeli yüklü değil).")
+
+    if request.team1.strip() == request.team2.strip():
+        raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
+    if request.best_of not in (1, 3, 5):
+        raise HTTPException(status_code=400, detail="best_of yalnızca 1, 3 veya 5 olabilir.")
+    unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
+
+    try:
+        result = predictor.predict_series(team1=request.team1, team2=request.team2,
+                                          best_of=request.best_of, maps=request.maps)
+    except ValueError as exc:
+        raise HTTPException(status_code=400, detail=str(exc)) from exc
+    except Exception as exc:
+        logger.exception("Seri tahmini üretilirken hata oluştu.")
+        raise HTTPException(status_code=500, detail="Tahmin üretilemedi, sunucu hatası.") from exc
+
+    logged = _log_series_to_supabase(result)
+    return SeriesResponse(**result, logged_to_db=logged)
+
+
+@app.post("/api/v1/predict", response_model=PredictResponse, tags=["Tahmin"], summary="Tek harita",
+          description="Haritası belli bir maçta iki takımın kazanma olasılığı. Takımların sırası sonucu değiştirmez.")
 def predict_match(request: PredictRequest):
     predictor: Optional[Predictor] = state.get("predictor")
     if predictor is None:
@@ -408,35 +493,3 @@ def predict_match(request: PredictRequest):
     logged = _log_prediction_to_supabase(result)
 
     return PredictResponse(**result, logged_to_db=logged)
-
-
-@app.post("/api/v1/predict-series", response_model=SeriesResponse)
-def predict_series(request: SeriesRequest):
-    """Harita dizilimi ve seri tahmini: veto modeli hangi haritaların geleceğini (maps
-    verilmezse), harita modeli her haritayı kimin kazanacağını tahmin eder. 'series' bu
-    haritalarla seri olasılığı, 'series_overall' dizilim belirsizliği dahil olanı."""
-    predictor: Optional[Predictor] = state.get("predictor")
-    if predictor is None:
-        raise HTTPException(status_code=503, detail="Model henüz yüklenmedi; birazdan tekrar denenebilir.")
-    if predictor.veto_model is None:
-        raise HTTPException(status_code=503, detail="Seri tahmini şu an kullanılamıyor (veto modeli yüklü değil).")
-
-    if request.team1.strip() == request.team2.strip():
-        raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
-    if request.best_of not in (1, 3, 5):
-        raise HTTPException(status_code=400, detail="best_of yalnızca 1, 3 veya 5 olabilir.")
-    unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
-    if unknown:
-        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
-
-    try:
-        result = predictor.predict_series(team1=request.team1, team2=request.team2,
-                                          best_of=request.best_of, maps=request.maps)
-    except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc)) from exc
-    except Exception as exc:
-        logger.exception("Seri tahmini üretilirken hata oluştu.")
-        raise HTTPException(status_code=500, detail="Tahmin üretilemedi, sunucu hatası.") from exc
-
-    logged = _log_series_to_supabase(result)
-    return SeriesResponse(**result, logged_to_db=logged)

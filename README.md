@@ -206,11 +206,12 @@ With `--maps`, list the picks first and the decider last.
 uvicorn api.main:app --reload --port 8000
 ```
 
-Web UI at `http://localhost:8000/`, interactive docs at `http://localhost:8000/docs`.
+Web UI at `http://localhost:8000/`, API docs with a try-it box at `http://localhost:8000/docs` (`web/docs.html`, rendered from `/openapi.json`).
 
 | Endpoint | Description |
 |---|---|
 | `GET /` | Web UI (`web/index.html`) |
+| `GET /docs` | API docs (`web/docs.html`) |
 | `GET /health` | Service health check |
 | `GET /api/v1/teams` | Teams that played in the last 120 days of the data (predictions still accept any team in the data) |
 | `GET /api/v1/maps` | Active map pool (maps played in the last 60 days) |
