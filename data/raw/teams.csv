@@ -20541,38 +20541,38 @@ team_id,team_name
 298487,MOUZ
 298488,Team Shoke
 298489,SNAILKICK Team
-298490,Mokrivskiy Team
+298490,Team Mokrivskiy
 298491,Perfecto Club
 298492,Team Morphilina
-298493,Mokrivskiy Team
+298493,Team Mokrivskiy
 298494,Dmitry_Lixxx Club
 298495,SNAILKICK Team
 298496,Team Buster
 298497,Team Morphilina
-298498,Mokrivskiy Team
-298499,WorldEdit Club
+298498,Team Mokrivskiy
+298499,Team WorldEdit
 298500,Team Shoke
 298501,Team Buster
-298502,Mokrivskiy Team
+298502,Team Mokrivskiy
 298503,Team Buster
 298504,Team Buster
-298505,Mokrivskiy Team
+298505,Team Mokrivskiy
 298506,Team Shoke
 298507,Perfecto Club
-298508,WorldEdit Club
+298508,Team WorldEdit
 298509,Dmitry_Lixxx Club
 298510,Perfecto Club
 298511,Dmitry_Lixxx Club
-298512,Mokrivskiy Team
+298512,Team Mokrivskiy
 298513,Perfecto Club
 298514,Team Recrent
 298515,Perfecto Club
 298516,Perfecto Club
 298517,Team Morphilina
 298518,Team Buster
-298519,Mokrivskiy Team
+298519,Team Mokrivskiy
 298520,Dmitry_Lixxx Club
-298521,WorldEdit Club
+298521,Team WorldEdit
 298602,Young TigeRES
 298603,Team Tricksters
 298604,X-CITY
@@ -20602,9 +20602,9 @@ team_id,team_name
 298722,Team PCH3LK1N
 298723,SNAILKICK Team
 298724,Team PCH3LK1N
-298725,WorldEdit Club
+298725,Team WorldEdit
 298726,Team Shoke
-298727,WorldEdit Club
+298727,Team WorldEdit
 298734,Team KZ
 298735,MIRAGE TEAM
 298736,Liga Pro Team
@@ -20638,7 +20638,7 @@ team_id,team_name
 298776,Novaq
 298777,Minsk House
 298778,Team Recrent
-298779,Mokrivskiy Team
+298779,Team Mokrivskiy
 298780,Team Recrent
 298781,Team Morphilina
 298782,Dmitry_Lixxx Club
@@ -20648,7 +20648,7 @@ team_id,team_name
 298786,Team PCH3LK1N
 298787,Team Shoke
 298788,SNAILKICK Team
-298789,WorldEdit Club
+298789,Team WorldEdit
 298790,Team Buster
 298791,Perfecto Club
 298792,Inner Circle
@@ -22427,6 +22427,34 @@ team_id,team_name
 305778,Team Nemesis
 305779,Betclic
 305780,Team Nemesis
+305801,Astralis
+305802,Fnatic
+305803,BIG
+305804,magic
+305805,Inner Circle
+305806,Team Nemesis
+305807,Eternal Fire
+305808,MIBR
+305809,Fnatic
+305810,BIG
+305811,Inner Circle
+305812,MIBR
+305813,Fnatic
+305814,MIBR
+305815,Fnatic
+305816,Eternal Fire
+305817,MIBR
+305818,Eternal Fire
+305819,Astralis
+305820,Eternal Fire
+305821,Inner Circle
+305822,Astralis
+305823,BIG
+305824,Eternal Fire
+305825,Astralis
+305826,magic
+305827,Team Nemesis
+305828,Eternal Fire
 305829,Heroic
 305830,HyperSpirit
 305831,Sinners Esports
@@ -22567,6 +22595,22 @@ team_id,team_name
 306144,BRUTE
 306145,FOKUS
 306146,UNiTY
+306147,Legacy
+306148,The Mongolz
+306149,Heroic
+306150,B8 Esports
+306151,FURIA Esports
+306152,FaZe Clan
+306153,Natus Vincere
+306154,Team Falcons
+306155,MOUZ
+306156,TYLOO
+306157,9z Team
+306158,BETBOOM TEAM
+306159,Aurora Gaming
+306160,Team Liquid
+306161,PARIVISION
+306162,G2 Esports
 306239,Virtus.pro
 306240,XMETA
 306241,Team Nemesis
@@ -22625,3 +22669,189 @@ team_id,team_name
 306306,Betclic
 306307,Sangal Esports
 306308,Metizport
+306309,B8 Esports
+306310,K27
+306311,Alliance
+306312,FaZe Clan
+306313,K27
+306314,FaZe Clan
+306315,B8 Esports
+306316,Alliance
+306317,K27
+306318,B8 Esports
+306319,Luminosity Gaming
+306320,HOTU
+306321,Team Envy
+306322,GamerLegion
+306323,HOTU
+306324,GamerLegion
+306325,Luminosity Gaming
+306326,Team Envy
+306327,GamerLegion
+306328,Team Envy
+306329,HOTU
+306330,The Huns Esports
+306331,1w Team
+306332,5star eSports
+306333,HOTU
+306334,1w Team
+306337,The Huns Esports
+306338,5star eSports
+306387,Team Spirit
+306388,TYLOO
+306389,FUT Esports
+306390,Team Liquid
+306391,Legacy
+306392,DENDELE CS
+306393,Team Vitality
+306394,The Mongolz
+306395,BETBOOM TEAM
+306396,Nemiga Gaming
+306397,G2 Esports
+306398,Aurora Gaming
+306399,MOUZ
+306400,9z Team
+306401,FURIA Esports
+306402,Natus Vincere
+306419,The Mongolz
+306420,MOUZ
+306421,Nemiga Gaming
+306422,Aurora Gaming
+306423,Team Vitality
+306424,FUT Esports
+306425,9z Team
+306426,TYLOO
+306427,Team Spirit
+306428,FURIA Esports
+306429,Team Liquid
+306430,Legacy
+306431,BETBOOM TEAM
+306432,Natus Vincere
+306433,G2 Esports
+306434,DENDELE CS
+306435,Team Liquid
+306436,Aurora Gaming
+306437,Nemiga Gaming
+306438,DENDELE CS
+306439,Team Spirit
+306440,MOUZ
+306441,The Mongolz
+306442,Legacy
+306443,Team Vitality
+306444,Natus Vincere
+306445,FURIA Esports
+306446,TYLOO
+306743,The Mongolz
+306744,Nemiga Gaming
+306745,Team Liquid
+306746,FURIA Esports
+306747,Team Spirit
+306748,Natus Vincere
+306835,BETBOOM TEAM
+306836,FURIA Esports
+306837,Aurora Gaming
+306838,MOUZ
+306839,Team Vitality
+306840,Natus Vincere
+306841,Nemiga Gaming
+306842,FUT Esports
+306843,FURIA Esports
+306844,MOUZ
+306845,Team Vitality
+306846,Nemiga Gaming
+306847,Team Vitality
+306848,MOUZ
+306849,FURIA Esports
+306850,Nemiga Gaming
+306855,FaZe Clan
+306856,GamerLegion
+306857,B8 Esports
+306858,HOTU
+306859,GamerLegion
+306860,HOTU
+306861,B8 Esports
+306862,FaZe Clan
+306867,SAW Youngsters
+306868,WhiteBIT Academy
+306869,JiJieHao
+306870,SAW Youngsters
+306871,SAW Youngsters
+306872,WhiteBIT Academy
+306873,BASEMENT BOYS
+306874,Teletubisie
+306875,Natus Vincere
+306876,Teletubisie
+306877,BASEMENT BOYS
+306878,Teletubisie
+306879,Iberian Soul
+306880,ZOTIX
+306881,TYLOO
+306882,Iberian Soul
+306883,ZOTIX
+306884,TYLOO
+306885,BCGame
+306886,OG
+306887,Metizport
+306888,SNITKO Esports
+306889,OG
+306890,SNITKO Esports
+306891,BCGame
+306892,Metizport
+306893,BCGame
+306894,OG
+306939,JiJieHao
+306940,BASEMENT BOYS
+306941,Metizport
+306942,TYLOO
+306943,Natus Vincere
+306944,WhiteBIT Academy
+306945,Iberian Soul
+306946,OG
+306951,JiJieHao
+306952,Metizport
+306953,WhiteBIT Academy
+306954,Iberian Soul
+307009,Metizport
+307010,WhiteBIT Academy
+307011,JiJieHao
+307012,Iberian Soul
+307013,PARIVISION
+307014,Natus Vincere
+307015,BETBOOM TEAM
+307016,FURIA Esports
+307017,The Mongolz
+307018,Natus Vincere
+307019,MOUZ
+307020,BETBOOM TEAM
+307073,The Mongolz
+307074,Heroic
+307075,Legacy
+307076,B8 Esports
+307077,Team Liquid
+307078,PARIVISION
+307079,TYLOO
+307080,9z Team
+307081,Aurora Gaming
+307082,G2 Esports
+307105,MOUZ
+307106,BETBOOM TEAM
+307107,FURIA Esports
+307108,Natus Vincere
+307109,FaZe Clan
+307110,Team Falcons
+307111,MOUZ
+307112,PARIVISION
+307113,Team Liquid
+307114,TYLOO
+307115,BETBOOM TEAM
+307116,Aurora Gaming
+307117,Heroic
+307118,Team Falcons
+307119,The Mongolz
+307120,FURIA Esports
+307121,Natus Vincere
+307122,B8 Esports
+307123,Team Liquid
+307124,BETBOOM TEAM
+307125,Natus Vincere
+307126,Team Falcons

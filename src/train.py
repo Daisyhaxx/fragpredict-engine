@@ -72,9 +72,14 @@ logger = logging.getLogger("train")
 class TrainConfig:
     features_path: Path
     output_dir: Path
-    train_frac: float = 0.70
-    val_frac: float = 0.15
-    # test_frac = 1 - train_frac - val_frac
+    # Kronolojik bölme SABİT TARİH sınırlarıyla: train < val_start <= val < test_start <= test.
+    # Yeni veri geldikçe bölümler kaymaz; yeni haftalar testin sonuna eklenir. Sınırlar,
+    # 24 Ekim 2026 verisindeki eski %70/%15/%15 satır bölmesinin ilk validation ve ilk test
+    # satırı (test_start = experiments/harness TEST_START). Bölme maç bazındadır: maç,
+    # haritalarının en erken datetime'ına göre tek bir bölüme düşer (eski satır bölmesi
+    # 5457835 numaralı maçı train ile validation arasında bölüyordu).
+    val_start: str = "2025-11-07 13:10:00"
+    test_start: str = "2026-05-28 20:00:00"
 
     target_col: str = "team1_map_win"
     tune_hyperparams: bool = True
@@ -129,20 +134,25 @@ def load_and_prepare(cfg: TrainConfig) -> pd.DataFrame:
 
 
 def chronological_split(df: pd.DataFrame, cfg: TrainConfig):
-    n = len(df)
-    train_end = int(n * cfg.train_frac)
-    val_end = int(n * (cfg.train_frac + cfg.val_frac))
+    val_start, test_start = pd.Timestamp(cfg.val_start), pd.Timestamp(cfg.test_start)
+    if not val_start < test_start:
+        raise ValueError(f"val_start ({val_start}) test_start'tan ({test_start}) önce olmalı")
 
-    train_df = df.iloc[:train_end]
-    val_df = df.iloc[train_end:val_end]
-    test_df = df.iloc[val_end:]
+    # Maç bazında: bir maçın tüm haritaları, maçın en erken harita zamanına göre aynı bölüme
+    match_time = df.groupby("match_id")["datetime"].transform("min")
+    in_train = match_time < val_start
+    in_test = match_time >= test_start
+    train_df = df[in_train]
+    val_df = df[~in_train & ~in_test]
+    test_df = df[in_test]
 
-    logger.info(
-        "Split -> train: %d satır (%s -> %s) | val: %d satır (%s -> %s) | test: %d satır (%s -> %s)",
-        len(train_df), train_df["datetime"].min().date(), train_df["datetime"].max().date(),
-        len(val_df), val_df["datetime"].min().date(), val_df["datetime"].max().date(),
-        len(test_df), test_df["datetime"].min().date(), test_df["datetime"].max().date(),
-    )
+    if min(len(train_df), len(val_df), len(test_df)) == 0:
+        raise ValueError("Bölümlerden biri boş -- tarih sınırlarını ve verinin tarih aralığını kontrol et")
+
+    logger.info("Bölme sınırları (sabit) -> val_start: %s | test_start: %s", val_start, test_start)
+    for name, part in (("train", train_df), ("val", val_df), ("test", test_df)):
+        logger.info("Split -> %-5s: %5d satır, %4d maç (%s -> %s)", name, len(part), part["match_id"].nunique(),
+                    part["datetime"].min(), part["datetime"].max())
     return train_df, val_df, test_df
 
 
@@ -597,6 +607,9 @@ def run(cfg: TrainConfig) -> None:
         "category_levels": category_levels,
         "target_col": cfg.target_col,
         "order_invariance": "ayna satırlarla eğitim + tahminde iki sıranın ortalaması (src/symmetry.py)",
+        "split_boundaries": {"val_start": str(pd.Timestamp(cfg.val_start)),
+                             "test_start": str(pd.Timestamp(cfg.test_start)),
+                             "unit": "maç (haritalarının en erken datetime'ı)"},
         "eval_train_date_range": [str(train_df["datetime"].min()), str(train_df["datetime"].max())],
         "val_date_range": [str(val_df["datetime"].min()), str(val_df["datetime"].max())],
         "test_date_range": [str(test_df["datetime"].min()), str(test_df["datetime"].max())],
