@@ -50,6 +50,11 @@ logger = logging.getLogger("pipeline")
 ELO_K_FACTOR = 24.0
 ELO_INITIAL = 1500.0
 
+# Eksik değer sabitleri (bkz. fill_missing_features) -- predict.py de aynı fonksiyonu kullanır.
+REST_DAYS_CAP = 60.0        # rest_days üst sınırı; geçmişi olmayan takım da bu değeri alır
+ROSTER_OVERLAP_FILL = 3.0   # önceki maç kadrosu bilinmiyorsa roster_overlap_prev
+PERF_FORM_SUFFIXES = ("_adr_form", "_kast_form", "_kddiff_form")
+
 
 def _elo_expected(r_self: float, r_opp: float) -> float:
     return 1.0 / (1.0 + 10 ** ((r_opp - r_self) / 400.0))
@@ -301,6 +306,11 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
     matches = matches.copy()
     matches["elo_self"] = pre_match_elo_self
     matches["elo_opp"] = pre_match_elo_opp
+    # İşlenme sırası. Aynı datetime'daki maçların sırasını yukarıdaki sort_values belirliyor; bir
+    # takım aynı anda iki maç oynadıysa ikincinin Elo'su birincinin sonucunu içerir. "Son maç
+    # sonrası" Elo (compute_current_team_state) SON İŞLENEN maçtan okunmalı ki iki güncelleme de
+    # dahil olsun. Feature değerlerini değiştirmez.
+    matches["elo_seq"] = np.arange(len(matches))
 
     # team1 perspektifinden hesapladık; team2 perspektifi için ayna (mirror) satırlar üretiyoruz
     team1_side = matches.rename(columns={"team_name": "team_name", "elo_self": "elo", "elo_opp": "opponent_elo"})
@@ -308,9 +318,9 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
     team2_side = team2_side.assign(
         team_name=matches["opponent_name"], opponent_name_tmp=matches["team_name"],
         elo=matches["elo_opp"], opponent_elo=matches["elo_self"],
-    )[["match_id", "datetime", "team_name", "elo", "opponent_elo"]]
+    )[["match_id", "datetime", "team_name", "elo", "opponent_elo", "elo_seq"]]
 
-    team1_side = team1_side[["match_id", "datetime", "team_name", "elo", "opponent_elo"]]
+    team1_side = team1_side[["match_id", "datetime", "team_name", "elo", "opponent_elo", "elo_seq"]]
     elo_long = pd.concat([team1_side, team2_side], ignore_index=True)
 
     team_long = team_long.merge(elo_long, on=["match_id", "team_name", "datetime"], how="left")
@@ -320,7 +330,7 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
 # --------------------------------------------------------------------------- #
 # Feature 6: Rest Days (son maçtan bu yana kaç gün geçti -- yorgunluk/maç trafiği)
 # --------------------------------------------------------------------------- #
-def add_rest_days(team_long: pd.DataFrame, cap_days: float = 60.0) -> pd.DataFrame:
+def add_rest_days(team_long: pd.DataFrame, cap_days: float = REST_DAYS_CAP) -> pd.DataFrame:
     team_long = team_long.sort_values(["team_name", "datetime"]).copy()
     grp = team_long.groupby("team_name")["datetime"]
     prev_datetime = grp.shift(1)
@@ -369,9 +379,14 @@ def compute_current_team_state(team_long: pd.DataFrame) -> pd.DataFrame:
     team_long'daki 'elo'/'streak' kolonları o maça GİRERKENKİ değerdir; burada son
     maçın gerçek sonucunu da işleyerek bir adım ileri taşıyoruz -- predict.py'nin
     henüz oynanmamış bir maç için ihtiyaç duyduğu 'bugün itibarıyla' durum budur.
+
+    Son satır = add_elo_ratings'in o takım için SON İŞLEDİĞİ maç (elo_seq): takımın son anında iki
+    maçı varsa ikisinin güncellemesi de dahil olur (yalnız datetime'a göre sıralamak aynı andaki
+    iki maçtan rastgele birini seçerdi).
     """
+    order = ["datetime", "elo_seq"] if "elo_seq" in team_long.columns else ["datetime"]
     last_rows = (
-        team_long.sort_values("datetime")
+        team_long.sort_values(order)
         .groupby("team_name", as_index=False)
         .last()[["team_name", "datetime", "elo", "opponent_elo", "streak", "match_win"]]
     )
@@ -387,9 +402,9 @@ def compute_current_team_state(team_long: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 # Feature 8: Roster Stability (bir önceki maça göre kadro değişimi)
 # --------------------------------------------------------------------------- #
-def add_roster_stability(maps: pd.DataFrame) -> pd.DataFrame:
-    """Her (match_id, team_name) satırı için, takımın BİR ÖNCEKİ maçındaki kadroyla
-    kaç oyuncunun ORTAK olduğunu (0-5) hesaplar -- leakage-free (sadece geçmişe bakar)."""
+def build_team_roster_long(maps: pd.DataFrame) -> pd.DataFrame:
+    """Her (match_id, team_name) için sahaya çıkan kadro (oyuncu id kümesi, roster_set). Maçın
+    ilk harita satırı alınır. predict.py, takımın son kadrosunu da buradan okur."""
     rows = []
     for side in ("team1", "team2"):
         player_cols = [f"{side}_player{p}_id" for p in range(1, 6)]
@@ -399,8 +414,14 @@ def add_roster_stability(maps: pd.DataFrame) -> pd.DataFrame:
             lambda r: frozenset(p for p in r if pd.notna(p)), axis=1
         )
         rows.append(sub[["match_id", "datetime", "team_name", "roster_set"]])
+    return pd.concat(rows, ignore_index=True).sort_values(["team_name", "datetime"])
 
-    roster_long = pd.concat(rows, ignore_index=True).sort_values(["team_name", "datetime"])
+
+def add_roster_overlap(roster_long: pd.DataFrame) -> pd.DataFrame:
+    """roster_long'un her satırına, takımın BİR ÖNCEKİ maçındaki kadroyla kaç oyuncunun ORTAK
+    olduğunu (0-5) ekler. predict.py henüz oynanmamış maçı sona bir satır olarak ekleyip aynı
+    fonksiyonu çağırır."""
+    roster_long = roster_long.sort_values(["team_name", "datetime"]).copy()
     roster_long["prev_roster_set"] = roster_long.groupby("team_name")["roster_set"].shift(1)
 
     def _overlap(row):
@@ -409,6 +430,13 @@ def add_roster_stability(maps: pd.DataFrame) -> pd.DataFrame:
         return len(row["roster_set"] & row["prev_roster_set"])
 
     roster_long["roster_overlap_prev"] = roster_long.apply(_overlap, axis=1)
+    return roster_long
+
+
+def add_roster_stability(maps: pd.DataFrame) -> pd.DataFrame:
+    """Her (match_id, team_name) satırı için, takımın BİR ÖNCEKİ maçındaki kadroyla
+    kaç oyuncunun ORTAK olduğunu (0-5) hesaplar -- leakage-free (sadece geçmişe bakar)."""
+    roster_long = add_roster_overlap(build_team_roster_long(maps))
     return roster_long[["match_id", "team_name", "roster_overlap_prev"]]
 
 
@@ -498,46 +526,58 @@ def attach_map_features(maps: pd.DataFrame, match_features: pd.DataFrame, team_m
         df[f"{side}_map_experience"] = merged["map_experience"].values
         df[f"{side}_map_elo"] = merged["map_elo"].values
 
+    df = fill_missing_features(df, cfg.global_prior_win_rate)
+    return add_diff_features(df)
+
+
+def fill_missing_features(df: pd.DataFrame, global_prior_win_rate: float,
+                          perf_fill: dict | None = None) -> pd.DataFrame:
+    """Geçmişi olmayan takım/eşleşme/oyuncu için eksik değerleri doldurur (df yerinde değişir).
+
+    perf_fill: oyuncu performansı kolonlarının (ADR/KAST/KDDIFF formu) doldurma değerleri.
+    Verilmezse kolonun kendi medyanı -- eğitim tablosu böyle doldurulur. predict.py tek satırlık
+    tahmin için eğitim tablosundan türetilen sabit değerleri verir (yoksa satır kendi medyanını
+    alırdı; bkz. predict.firepower_fill_values)."""
     # Eksik geçmiş -> global prior ile doldur (soğuk başlangıç / yeni takım problemi)
     fill_cols = [c for c in df.columns if c.endswith(("_win_rate", "form_career",
                                                         "form_last5", "form_last10", "h2h_win_rate"))]
     for c in fill_cols:
-        df[c] = df[c].fillna(cfg.global_prior_win_rate)
+        df[c] = df[c].fillna(global_prior_win_rate)
 
     count_cols = [c for c in df.columns if c.endswith(("_experience", "_matches_played"))]
     for c in count_cols:
         df[c] = df[c].fillna(0)
 
     # Oyuncu performans feature'ları için lig ortalaması ile doldurma (soğuk başlangıç)
-    perf_cols = [c for c in df.columns if c.endswith(("_adr_form", "_kast_form", "_kddiff_form"))]
+    perf_cols = [c for c in df.columns if c.endswith(PERF_FORM_SUFFIXES)]
     for c in perf_cols:
-        df[c] = df[c].fillna(df[c].median())
+        df[c] = df[c].fillna(df[c].median() if perf_fill is None else perf_fill[c])
 
     # Yeni takım (hiç Elo geçmişi yok) -> başlangıç Elo'su (1500)
+    # Roster overlap eksikse (takımın ilk maçı) -> "tam yeni kadro" varsayımı yerine
+    # nötr bir değer: 5 oyuncunun 3'ü aynı kalmış gibi (hafif iyimser bir öncül,
+    # aşırı karamsar bir sinyal vermemesi için ortalamaya yakın bir değer seçildi)
+    side_fill = (("elo", ELO_INITIAL), ("opponent_elo", ELO_INITIAL), ("rest_days", REST_DAYS_CAP),
+                 ("streak", 0.0), ("roster_overlap_prev", ROSTER_OVERLAP_FILL), ("map_elo", ELO_INITIAL))
     for side in ("team1", "team2"):
-        df[f"{side}_elo"] = df[f"{side}_elo"].fillna(1500.0)
-        df[f"{side}_opponent_elo"] = df[f"{side}_opponent_elo"].fillna(1500.0)
-        df[f"{side}_rest_days"] = df[f"{side}_rest_days"].fillna(60.0)
-        df[f"{side}_streak"] = df[f"{side}_streak"].fillna(0.0)
-        # Roster overlap eksikse (takımın ilk maçı) -> "tam yeni kadro" varsayımı yerine
-        # nötr bir değer: 5 oyuncunun 3'ü aynı kalmış gibi (hafif iyimser bir öncül,
-        # aşırı karamsar bir sinyal vermemesi için ortalamaya yakın bir değer seçildi)
-        df[f"{side}_roster_overlap_prev"] = df[f"{side}_roster_overlap_prev"].fillna(3.0)
-        df[f"{side}_map_elo"] = df[f"{side}_map_elo"].fillna(1500.0)
+        for base, value in side_fill:
+            col = f"{side}_{base}"
+            if col in df.columns:  # tahmin satırında opponent_elo yok
+                df[col] = df[col].fillna(value)
+    return df
 
-    # Fark (diff) kolonları -> modelin doğrudan "kim daha iyi" sinyalini görmesi için
-    diff_pairs = [
-        ("form_last5", "form_last5"), ("form_last10", "form_last10"), ("form_career", "form_career"),
-        ("map_win_rate", "map_win_rate"), ("team_adr_form", "team_adr_form"),
-        ("team_kast_form", "team_kast_form"), ("team_kddiff_form", "team_kddiff_form"),
-        ("elo", "elo"), ("rest_days", "rest_days"), ("streak", "streak"),
-        ("roster_overlap_prev", "roster_overlap_prev"), ("map_elo", "map_elo"),
-    ]
-    for base, _ in diff_pairs:
+
+DIFF_BASES = ("form_last5", "form_last10", "form_career", "map_win_rate", "team_adr_form",
+              "team_kast_form", "team_kddiff_form", "elo", "rest_days", "streak",
+              "roster_overlap_prev", "map_elo")
+
+
+def add_diff_features(df: pd.DataFrame) -> pd.DataFrame:
+    """Fark (diff) kolonları -> modelin doğrudan "kim daha iyi" sinyalini görmesi için."""
+    for base in DIFF_BASES:
         df[f"diff_{base}"] = df[f"team1_{base}"] - df[f"team2_{base}"]
 
     df["diff_h2h_win_rate"] = df["team1_h2h_win_rate"] - 0.5  # zaten team1 perspektifinden simetrik
-
     return df
 
 

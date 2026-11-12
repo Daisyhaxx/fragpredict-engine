@@ -5,7 +5,7 @@ CS2 Maç Tahmin Motoru -- FastAPI servis katmanı.
 
 Sorumluluklar:
     - Uygulama ayağa kalkarken Predictor'ı BİR KEZ yükler (her istekte değil --
-      geçmiş veriyi işleyip snapshot tabloları kurmak ~20-30 saniye sürüyor).
+      geçmiş veriyi okuyup takım/oyuncu/harita geçmiş tablolarını kurmak birkaç saniye sürüyor).
     - POST /api/v1/predict: bir maç için, verilen haritada galibiyet olasılığı üretir.
     - POST /api/v1/predict-series: hangi haritaların geleceği (veto modeli, ya da elle
       girilen dizilim), her haritayı kimin kazanacağı, bu haritalarla seri olasılığı ve
@@ -88,7 +88,7 @@ def _init_supabase():
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    logger.info("Predictor yükleniyor (geçmiş veri işleniyor, ~20-30 saniye sürebilir)...")
+    logger.info("Predictor yükleniyor (geçmiş veri işleniyor)...")
     state["predictor"] = Predictor(PredictConfig())
     state["supabase"] = _init_supabase()
     logger.info("API hazır.")

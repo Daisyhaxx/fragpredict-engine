@@ -14,8 +14,9 @@ maçın haritaları aynı datetime'ı taşıdığı için maçın kendi sonucu a
 TUTARLILIK: map_elo / map_win_rate / map_experience, pipeline.py'deki fonksiyonların
 (build_team_map_match_agg, add_map_advantage, add_map_elo) çıktısından türetilir. Oynanan
 bir harita için buradaki değer, features_engineered.parquet'teki değerle aynıdır (bkz.
-check_consistency). Canlı tahmin de aynı sınıfı kullanır: sorgu zamanı verideki son maçtan
-hemen sonrası.
+check_consistency). Canlı tahmin de aynı sınıfı kullanır (kazanma modelinin harita feature'ları
+team_map_state ile, veto feature'ları build ile): sorgu zamanı maç zamanı, verilmezse verideki
+son maçtan hemen sonrası.
 
 Üretilen ham bağlam (harita başına, team1 ve team2 için ayrı):
     map_elo, map_win_rate (geçmiş yoksa 0.5), map_experience  -> kariyer boyu, pipeline ile aynı
@@ -94,6 +95,16 @@ class MapContext:
             "map_win_rate": np.where(n > 0, merged["post_wins"] / n.where(n > 0, 1.0), DEFAULT_WIN_RATE),
             "map_experience": n.to_numpy(),
         }, index=keys.index)
+
+    def team_map_state(self, team_names: list[str], map_names: list[str], when: pd.Timestamp) -> pd.DataFrame:
+        """(takım, harita) çiftlerinin `when` anındaki durumu: map_elo, map_win_rate, map_experience
+        -- pipeline.py'nin o anda oynanan bir maç için üreteceği değerler. Kazanma modelinin
+        harita feature'ları (src/predict.py) buradan gelir."""
+        keys = pd.DataFrame({"row_id": np.arange(len(team_names)), "team_name": list(team_names),
+                             "map_name": list(map_names)})
+        keys["datetime"] = pd.Timestamp(when)
+        keys["datetime"] = keys["datetime"].astype(self._state["datetime"].dtype)
+        return self._state_asof(keys).reset_index(drop=True)
 
     # ------------------------------------------------------------------ #
     # Son SHARE_WINDOW_DAYS gündeki oynama payları
