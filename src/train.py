@@ -177,6 +177,29 @@ def firepower_fill_from_table(df: pd.DataFrame) -> dict[str, float]:
     return fill
 
 
+def carried_series_dependence(meta_path: Path) -> dict | None:
+    """Seri etkisi σ (src/series.py, `series_dependence`) eğitimle değil, harita modelinin
+    walk-forward tahminleriyle ayrıca uydurulur ve model metadata'sına yazılır (`python -m src.series
+    --set-sigma`). Yeniden eğitimde AYNI model sürümü için korunur; sürüm değişince düşer (seri
+    tahmini bağımsız haritalara döner, σ yeni modelle yeniden uydurulmalı)."""
+    if not meta_path.exists():
+        return None
+    try:
+        with open(meta_path, encoding="utf-8") as f:
+            dep = json.load(f).get("series_dependence")
+    except (OSError, json.JSONDecodeError):
+        return None
+    if not dep:
+        return None
+    if dep.get("map_model_version") == MODEL_VERSION:
+        logger.info("Seri etkisi korunuyor: σ=%s (harita modeli %s)", dep.get("sigma"), MODEL_VERSION)
+        return dep
+    logger.warning("Önceki metadata'daki seri etkisi (σ=%s) '%s' modeli için uydurulmuş; yeni sürüm '%s' -> "
+                   "düşürüldü, seri tahmini bağımsız haritalarla. σ yeniden uydurulmalı.",
+                   dep.get("sigma"), dep.get("map_model_version"), MODEL_VERSION)
+    return None
+
+
 def build_category_levels(df: pd.DataFrame, cfg: TrainConfig) -> dict[str, list[str]]:
     """Kategorik kolonların (map_name, tier, bestOf) TÜM veri setindeki değer listesi.
 
@@ -666,6 +689,9 @@ def run(cfg: TrainConfig) -> None:
             "test": None if test_table is None else test_table.round(4).to_dict(orient="index"),
         },
     }
+    series_dependence = carried_series_dependence(cfg.output_dir / "model_metadata.json")
+    if series_dependence is not None:
+        metadata["series_dependence"] = series_dependence
     with open(cfg.output_dir / "model_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2, ensure_ascii=False)
     logger.info("Metadata kaydedildi -> %s", cfg.output_dir / "model_metadata.json")

@@ -74,7 +74,7 @@ from src.pipeline import (
     fill_missing_features,
 )
 from src.player_rating import PlayerRatingEngine, load_match_lineups
-from src.series import MAP_STATE_COLS, series_for_lineup, series_from_maps
+from src.series import MAP_STATE_COLS, series_for_lineup, series_from_maps, series_sigma
 from src.symmetry import symmetric_proba
 from src.veto import (N_PICKS, POOL_SIZE, VetoModel, build_feature_tensor, lineup_set_probs, mask_of,
                       most_likely_lineup)
@@ -229,6 +229,10 @@ class Predictor:
         logger.info("Model: %s (%s) | %s", self.metadata["champion_model_name"], self.model_version,
                     self.metadata.get("deployed_model",
                                       f"kalibrasyon: {self.metadata.get('calibration_strategy', 'raw')}"))
+        # Seri etkisi (haritalar arası bağımlılık, src/series.py): metadata'da yoksa 0 = bağımsız haritalar
+        self.series_sigma = series_sigma(self.metadata)
+        logger.info("Seri tahmini: %s", f"seri etkisi σ={self.series_sigma}" if self.series_sigma > 0
+                    else "haritalar bağımsız (metadata'da series_dependence yok)")
 
         # Veto modeli (seri tahmini için). Yoksa harita tahmini yine çalışır.
         veto_path = self.cfg.models_dir / "veto_model.json"
@@ -487,11 +491,13 @@ class Predictor:
 
         Döner:
             lineup          dizilimdeki haritalar: rol (pick / decider), gelme olasılığı, team1'in
-                            o haritayı kazanma olasılığı
+                            o haritayı kazanma olasılığı (seri öncesi; decider için seri 1-1'e
+                            gelirse koşullu olasılık seri etkisi yüzünden bundan farklı)
             lineup_probability  bu harita kümesinin vetodan çıkma olasılığı (veto modeline göre)
             series          bu haritalar oynanırsa seri olasılığı ve skor dağılımı
             series_overall  dizilim belirsizliği dahil (tüm olası dizilimler üzerinden ortalama)
             maps            havuzdaki her harita (elle seçim listesi için)
+        Seri ve skor olasılıkları metadata'daki seri etkisiyle (self.series_sigma; 0 = bağımsız).
         Takım sırası sonucu değiştirmez: iki model de sıradan bağımsız (bkz. src/series.py)."""
         if self.veto_model is None:
             raise RuntimeError("Veto modeli yüklü değil, seri tahmini yapılamıyor.")
@@ -528,7 +534,7 @@ class Predictor:
         q_all = dict(zip(all_maps, symmetric_proba(self.model, X_maps).tolist()))
         q = np.array([[q_all[m] for m in names]])
         P = self.veto_model.perm_distribution(X_veto, best_of)
-        s = series_from_maps(q, P, best_of)
+        s = series_from_maps(q, P, best_of, self.series_sigma)
         in_veto = dict(zip(names, s["map_in_veto"][0].tolist()))
 
         if maps is None:
@@ -541,7 +547,7 @@ class Predictor:
             if not extra:
                 set_prob = float(lineup_set_probs(P, best_of)[0, mask_of(names.index(m) for m in maps)])
 
-        given = series_for_lineup(np.array([[q_all[m] for m in lineup_maps]]), best_of)
+        given = series_for_lineup(np.array([[q_all[m] for m in lineup_maps]]), best_of, self.series_sigma)
         lineup = [{"map": m,
                    "role": "decider" if i == n_maps - 1 else "pick",
                    "in_veto_probability": round(in_veto[m], 4) if m in in_veto else None,
@@ -564,7 +570,10 @@ class Predictor:
             "series": self._series_summary(team1, team2, given),
             "series_overall": self._series_summary(team1, team2, s),
             "maps": pool_maps,
-            "model": f"{self.metadata['champion_model_name']} + veto",
+            # Seri etkisi model adında: series_predictions kayıtlarında hangi seri hesabının
+            # kullanıldığı ayırt edilsin (api/main._logged_model_name sürümü de ekler)
+            "model": f"{self.metadata['champion_model_name']} + veto"
+                     + (f" + seri etkisi σ={self.series_sigma:g}" if self.series_sigma > 0 else ""),
             "model_version": self.model_version,
         }
 

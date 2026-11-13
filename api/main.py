@@ -129,6 +129,15 @@ app.add_middleware(
 TEAM_HINT = "`GET /api/v1/teams` listesindeki yazımla aynı olmalı."
 P1 = "team1'in kazanma olasılığı (0–1)."
 MODEL_VERSION_HINT = "Harita modelinin sürümü (özellik seti ve güç puanı); model değişince değişir."
+# Seri etkisi (src/series.py): aynı serinin haritaları bağımsız değil; haritaya gösterilen olasılık
+# seri öncesi tahmin, decider'ın 1-1'den sonraki koşullu olasılığı ondan farklı.
+MAP_IN_SERIES = (f"Bu haritada {P1} Seri başlamadan önceki tahmin; tek harita tahminiyle (`/api/v1/predict`) "
+                 "aynı. Aynı serinin haritaları birbirinden bağımsız değil (iki takımın o günkü durumu her "
+                 "haritaya yansır): decider ancak seri 1-1'e gelirse oynanır ve o durumda decider'ı kazanma "
+                 "olasılığı bu değerden farklıdır. Seri ve skor olasılıkları bunu hesaba katar.")
+SERIES_DEPENDENCE_NOTE = ("Seri olasılığı, haritalar arasındaki bağımlılığı hesaba katar: iki takımın o günkü "
+                          "durumu bütün haritalara ortak yansır, bu yüzden 2-0 / 0-2 skorları haritalar "
+                          "bağımsız olsaydı olacağından daha olasıdır.")
 
 
 class PredictRequest(BaseModel):
@@ -180,14 +189,15 @@ class LineupMap(BaseModel):
     in_veto_probability: Optional[float] = Field(
         description="Haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı; Bo1'de banlardan sonra "
                     "kalma olasılığı. Harita veto havuzunda değilse `null`.")
-    team1_win_probability: float = Field(description=f"Bu harita oynanırsa {P1}")
+    team1_win_probability: float = Field(description=MAP_IN_SERIES)
 
 
 class SeriesOutcome(BaseModel):
-    team1_win_probability: float = Field(description=f"Seride {P1}")
+    team1_win_probability: float = Field(description=f"Seride {P1} {SERIES_DEPENDENCE_NOTE}")
     team2_win_probability: float = Field(description="1 − team1_win_probability.")
     predicted_winner: str = Field(description="Seriyi kazanma olasılığı yüksek olan takım.")
-    score_probabilities: list[ScoreProbability] = Field(description="Olası seri skorları.")
+    score_probabilities: list[ScoreProbability] = Field(
+        description="Olası seri skorları; haritalar arasındaki bağımlılık hesaba katılarak.")
 
 
 class MapProbability(BaseModel):
@@ -195,7 +205,7 @@ class MapProbability(BaseModel):
     played_probability: float = Field(
         description="Haritanın bu seride oynanma olasılığı. Decider ancak seri son haritaya kalırsa oynanır.")
     in_veto_probability: float = Field(description="Haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı.")
-    team1_win_probability: float = Field(description=f"Bu harita oynanırsa {P1}")
+    team1_win_probability: float = Field(description=MAP_IN_SERIES)
 
 
 class SeriesResponse(BaseModel):
@@ -437,7 +447,8 @@ def model_info():
           summary="Seri ve harita dizilimi",
           description="İki takım ve format verildiğinde hangi haritaların geleceğini, her haritayı hangi takımın "
                       "kazanacağını ve seriyi kimin alacağını tahmin eder. `maps` verilirse modelin dizilimi "
-                      "yerine o haritalar kullanılır. Takımların sırası sonucu değiştirmez.")
+                      "yerine o haritalar kullanılır. " + SERIES_DEPENDENCE_NOTE + " Takımların sırası sonucu "
+                      "değiştirmez.")
 def predict_series(request: SeriesRequest):
     predictor: Optional[Predictor] = state.get("predictor")
     if predictor is None:

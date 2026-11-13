@@ -583,10 +583,109 @@ def test_order_invariance_and_fallbacks():
         assert abs(s_ab + s_ba - 1) <= 1e-4, (a, b, s_ab, s_ba)
 
 
+# --------------------------------------------------------------------------- #
+# Seri etkisi (src/series.py, re_mp)
+# --------------------------------------------------------------------------- #
+def _independent_series_reference(q: np.ndarray, P: np.ndarray, best_of: int) -> dict:
+    """src/series.series_from_maps'in seri etkisinden önceki hâli (db9f281), değiştirilmeden:
+    haritalar bağımsız. σ = 0'da yeni kod bununla BİREBİR aynı olmalı."""
+    from src.series import PLAY_POSITIONS, WINS_NEEDED, _series_dp
+    from src.veto import ALL_PERMS, POOL_SIZE
+    need = WINS_NEEDED[best_of]
+    order = ALL_PERMS[:, PLAY_POSITIONS[best_of]]
+    finished, reach = _series_dp(q[:, order], need)
+    scores = {s: (P * v).sum(1) for s, v in sorted(finished.items())}
+    onehot = np.eye(POOL_SIZE)[order]
+    return {"team1_win": sum(v for (w, _), v in scores.items() if w == need), "scores": scores,
+            "map_played": np.einsum("np,npk,pkm->nm", P, reach, onehot), "map_in_veto": P @ onehot.sum(1)}
+
+
+def test_series_dependence_math():
+    """Seri etkisinin matematiği (veri gerekmez, rastgele q ve veto dağılımı):
+    σ = 0 eski bağımsız hesapla birebir aynı; σ > 0'da her haritanın marjinal olasılığı korunur, Bo1
+    değişmez, skor olasılıkları 1'e toplanır, takım sırası (q -> 1 - q) skorları aynalar; Bo3/Bo5'te
+    3 haritalık (uzun) seriler azalır; decider'ın 1-1 sonrası olasılığı σ = 0'da q'nun kendisi."""
+    from scipy.special import expit
+    from src.series import (PLAY_POSITIONS, _GH_W, _GH_X, decider_win_if_reached, marginal_preserving_logit,
+                            series_for_lineup, series_from_maps)
+    rng = np.random.default_rng(3)
+    sigma, n = 0.657, 40
+    for bo in (1, 3, 5):
+        q = rng.uniform(0.03, 0.97, (n, 7))
+        P = rng.dirichlet(np.full(5040, 0.3), n)
+        k = len(PLAY_POSITIONS[bo])
+        ref = _independent_series_reference(q, P, bo)
+        new0 = series_from_maps(q, P, bo)
+        assert list(new0["scores"]) == list(ref["scores"])
+        for key in ("team1_win", "map_played", "map_in_veto"):
+            assert np.array_equal(new0[key], ref[key]), (bo, key)
+        assert all(np.array_equal(new0["scores"][s], ref["scores"][s]) for s in ref["scores"]), bo
+        assert all(np.array_equal(series_from_maps(q, P, bo, 0.0)["scores"][s], ref["scores"][s]) for s in ref["scores"])
+
+        re = series_from_maps(q, P, bo, sigma)
+        assert np.allclose(sum(re["scores"].values()), 1, rtol=0, atol=1e-12)
+        sw = series_from_maps(1 - q, P, bo, sigma)
+        for (w, l), v in re["scores"].items():
+            assert np.allclose(v, sw["scores"][(l, w)], rtol=0, atol=1e-12), (bo, w, l)
+        assert np.allclose(re["map_in_veto"], ref["map_in_veto"], rtol=0, atol=0)
+        lin0, lin = series_for_lineup(q[:, :k], bo), series_for_lineup(q[:, :k], bo, sigma)
+        if bo == 1:
+            assert np.allclose(re["team1_win"], ref["team1_win"], rtol=0, atol=1e-12)
+            assert np.allclose(lin["team1_win"], q[:, 0], rtol=0, atol=1e-12)
+        else:
+            longest = [s for s in re["scores"] if sum(s) == 2 * (k // 2 + 1) - 1]
+            assert sum(re["scores"][s] for s in longest).mean() < sum(ref["scores"][s] for s in longest).mean()
+            assert np.allclose(decider_win_if_reached(q[:, :k], bo, 0.0), q[:, k - 1], rtol=0, atol=1e-15)
+        assert all(np.array_equal(lin0["scores"][s], v) for s, v in
+                   series_for_lineup(q[:, :k], bo, 0.0)["scores"].items())
+    lc = marginal_preserving_logit(q, sigma)
+    marg = np.tensordot(expit(lc[..., None] + sigma * _GH_X), _GH_W, axes=([-1], [0]))
+    assert np.allclose(marg, q, rtol=0, atol=1e-9)
+
+
+def test_series_dependence_serving():
+    """σ model metadata'sından okunuyor (yoksa / başka model sürümü için uydurulmuşsa 0); canlı seri
+    tahmini o σ'yla: Bo1'de seri olasılığı haritanın olasılığına eşit, Bo3 skor dağılımı takım
+    sırasıyla aynalanıyor, σ = 0'a göre seri olasılığı değişiyor ama harita olasılıkları değişmiyor."""
+    from src.series import series_sigma
+    c = _setup()
+    md, pr = c["md"], c["pr_live"]
+    dep = md.get("series_dependence")
+    assert dep and dep["kind"] == "re_mp" and dep["map_model_version"] == md["model_version"], dep
+    assert pr.series_sigma == series_sigma(md) == float(dep["sigma"]) > 0
+    assert series_sigma({k: v for k, v in md.items() if k != "series_dependence"}) == 0.0
+    assert series_sigma(md | {"model_version": "başka-sürüm"}) == 0.0
+
+    a, b = "Team Vitality", "Natus Vincere"
+    r1 = pr.predict_series(a, b, 1)
+    assert r1["series"]["team1_win_probability"] == r1["lineup"][0]["team1_win_probability"]
+    r_ab, r_ba = pr.predict_series(a, b, 3), pr.predict_series(b, a, 3)
+    assert f"σ={pr.series_sigma:g}" in r_ab["model"]
+    for key in ("series", "series_overall"):
+        sa = {x["score"]: x["probability"] for x in r_ab[key]["score_probabilities"]}
+        sb = {x["score"]: x["probability"] for x in r_ba[key]["score_probabilities"]}
+        for sc, p in sa.items():
+            w, l = sc.split("-")
+            assert abs(p - sb[f"{l}-{w}"]) <= 1e-4, (key, sc, p, sb)
+        assert abs(r_ab[key]["team1_win_probability"] + r_ba[key]["team1_win_probability"] - 1) <= 1e-4
+    saved = pr.series_sigma
+    try:
+        pr.series_sigma = 0.0
+        r0 = pr.predict_series(a, b, 3)
+    finally:
+        pr.series_sigma = saved
+    assert [m["team1_win_probability"] for m in r0["maps"]] == [m["team1_win_probability"] for m in r_ab["maps"]]
+    assert [m["team1_win_probability"] for m in r0["lineup"]] == [m["team1_win_probability"] for m in r_ab["lineup"]]
+    p3 = {r: sum(x["probability"] for x in rr["series"]["score_probabilities"] if x["score"] in ("2-1", "1-2"))
+          for r, rr in (("0", r0), ("re", r_ab))}
+    assert p3["re"] < p3["0"], p3
+
+
 TESTS = (test_feature_set, test_lineup_table_matches_map_rows, test_firepower_fill_matches_training,
          test_pg_engine_asof_equals_run, test_live_defaults, test_order_invariance_and_fallbacks,
          test_asof_parity, test_cut_parity, test_pg_fallback_parity, test_pg_after_simultaneous_matches,
-         test_series_context_cut_equals_asof, test_map_context_matches_training)
+         test_series_context_cut_equals_asof, test_map_context_matches_training,
+         test_series_dependence_math, test_series_dependence_serving)
 
 
 # --------------------------------------------------------------------------- #

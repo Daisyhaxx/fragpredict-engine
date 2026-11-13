@@ -9,7 +9,7 @@
     "2026-11-07 12:45:00"
   ],
   "calibration_strategy": "sigmoid",
-  "calibration_logloss_gain_on_test": null,
+  "calibration_logloss_gain_on_test": 0.0,
   "feature_cols": [
     "team1_form_last5",
     "team2_form_last5",
@@ -128,8 +128,14 @@
     "2026-05-28 20:00:00",
     "2026-11-07 12:45:00"
   ],
-  "test_evaluation": "atlandı (--skip-test): test dönemi değerlendirilmedi, sadece final fit'e girdi",
-  "test_metrics_calibrated": null,
+  "test_evaluation": "yapıldı",
+  "test_metrics_calibrated": {
+    "model": "Logistic Regression (final)",
+    "roc_auc": 0.6507555493637969,
+    "log_loss": 0.6535257205432978,
+    "brier_score": 0.23100400377197958,
+    "accuracy_at_0.5": 0.60625
+  },
   "candidate_metrics": {
     "validation": {
       "Logistic Regression": {
@@ -163,6 +169,45 @@
         "accuracy_at_0.5": 0.6264
       }
     },
-    "test": null
+    "test": {
+      "Logistic Regression": {
+        "roc_auc": 0.6508,
+        "log_loss": 0.6536,
+        "brier_score": 0.231,
+        "accuracy_at_0.5": 0.6062
+      },
+      "XGBoost (varsayılan)": {
+        "roc_auc": 0.6532,
+        "log_loss": 0.6543,
+        "brier_score": 0.2311,
+        "accuracy_at_0.5": 0.6067
+      },
+      "XGBoost (Optuna-tuned)": {
+        "roc_auc": 0.6486,
+        "log_loss": 0.6571,
+        "brier_score": 0.2325,
+        "accuracy_at_0.5": 0.6005
+      },
+      "LightGBM": {
+        "roc_auc": 0.655,
+        "log_loss": 0.6555,
+        "brier_score": 0.2315,
+        "accuracy_at_0.5": 0.6048
+      },
+      "CatBoost": {
+        "roc_auc": 0.6483,
+        "log_loss": 0.6564,
+        "brier_score": 0.2321,
+        "accuracy_at_0.5": 0.6024
+      }
+    }
+  },
+  "series_dependence": {
+    "kind": "re_mp",
+    "sigma": 0.657,
+    "map_model_version": "pg-28",
+    "quadrature_nodes": 16,
+    "description": "seri başına ortak etki u ~ N(0, σ²) logit ölçeğinde, harita olasılıklarını koruyan (src/series.py); σ = 0 bağımsız haritalar",
+    "fit": "experiments/phase3/sigma_fit.py (13 Kasım 2026): pg-28 ürün modeli (28 özellikli LR), walk-forward ileriye dönük tahminler, bloklar B1 + F1..F6 (1 Tem 2024 – 28 May 2026 20:00, test öncesi), 2.491 tam + 511 eksik Bo3/Bo5 serisi, karma olabilirlik (P5 re_mp_mix). σ = 0,6571, profil %95 GA [0,491, 0,807]; Faz 2 deneyiyle aynı (0,6571)."
   }
 }
