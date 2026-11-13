@@ -19,7 +19,7 @@ returns a calibrated win probability for each side. If the maps aren't known yet
 second model predicts the map veto: which maps are likely to come up, and with them the
 series probability and score distribution. The map model is a logistic regression
 (it matched or beat XGBoost, LightGBM and CatBoost on a held-out validation period)
-trained on about 2.5 years of professional match history, served through a
+trained on about three years of professional match history, served through a
 FastAPI endpoint, with predictions logged to a Postgres database (Supabase) so they
 can be reviewed later.
 
@@ -30,8 +30,8 @@ raw CSVs (pro match history)
 src/eda_cleaning.py   →  cleaning, schema validation, leakage-aware target derivation
    │
    ▼
-src/pipeline.py       →  leakage-free feature engineering (Elo, form, H2H, roster
-   │                      stability, player firepower, map-specific ratings...)
+src/pipeline.py       →  leakage-free feature engineering (player ratings, form, H2H,
+   │                      roster stability, player firepower, map-specific Elo...)
    ▼
 src/train.py          →  chronological train/val/test split, logistic regression /
    │                      XGBoost / LightGBM / CatBoost comparison (champion picked on
@@ -50,19 +50,24 @@ from it and `src/series.py` combines it with the map model into series probabili
 ## Results
 
 The current champion model (logistic regression, sigmoid-calibrated) evaluated on a
-**strictly chronological, held-out test period** (May–Oct 2026, unseen during training).
-The champion is picked on the validation period, so the test period played no part in
-choosing it:
+**strictly chronological, held-out test period** (May 28 – Nov 7, 2026: 2,080 maps from
+1,027 matches, unseen during training). The champion is picked on the validation period,
+so the test period played no part in choosing it:
 
 | Metric | Value | 95% CI |
 |---|---|---|
-| ROC-AUC | 0.649 | 0.624 – 0.674 |
-| Log Loss | 0.658 | 0.646 – 0.671 |
-| Brier Score | 0.233 | 0.227 – 0.239 |
-| Accuracy @ 0.5 | 60.2% | 58.0% – 62.6% |
+| ROC-AUC | 0.651 | 0.626 – 0.674 |
+| Log Loss | 0.654 | 0.641 – 0.666 |
+| Brier Score | 0.231 | 0.225 – 0.237 |
+| Accuracy @ 0.5 | 60.6% | 58.4% – 62.8% |
 
-Confidence intervals come from a bootstrap over the 922 test matches (maps of the same
+Confidence intervals come from a bootstrap over the 1,027 test matches (maps of the same
 match are resampled together).
+
+On the same test period, the previous version of the model (43 features built around a
+team-name Elo) had a log loss of 0.6588; the new one is lower by 0.0053 (paired bootstrap 95%
+CI 0.0007 – 0.0098). The live site doesn't know the lineups in advance, which roughly
+halves that gain; see [Limitations](#limitations--lessons-learned).
 
 Predictions are **order-invariant**: "A vs B" and "B vs A" always get exactly
 complementary probabilities (see [team order bias](#limitations--lessons-learned)).
@@ -74,27 +79,36 @@ pick, ban, ban, decider). Each step is a choice among the remaining maps, driven
 teams' recent play share, map Elo, win rate and experience on each map. The data shows
 which maps were played, but not the bans or which team started the veto, so the model
 sums over every veto that matches what was played. Same chronological periods as
-the map model (validation Nov 2025 – May 2026, test May – Oct 2026), Bo3 matches:
+the map model (validation Nov 2025 – May 2026, test May – Nov 2026), Bo3 matches:
 
 | Validation / test | Model | Random |
 |---|---|---|
-| Probability the model gives its most likely 3 maps | 14.4% / 14.9% | – |
-| How often those 3 maps were exactly the ones that came up (any order) | 17.5% / 14.7% | 2.9% |
-| Played maps that were in the model's top 3 | 64.5% / 60.1% | 42.9% |
-| Decider correct (where known) | 26.5% / 25.5% | 14.3% |
+| Probability the model gives its most likely 3 maps | 14.4% / 15.0% | – |
+| How often those 3 maps were exactly the ones that came up (any order) | 17.5% / 14.0% | 2.9% |
+| Played maps that were in the model's top 3 | 64.5% / 60.5% | 42.9% |
+| Decider correct (where known) | 26.5% / 24.9% | 14.3% |
 
-Series winner (Bo3, 630 / 756 matches):
+Series winner (Bo3, 630 / 851 matches):
 
 | Validation / test | Log loss | Accuracy |
 |---|---|---|
-| Veto model × map model | 0.614 / 0.633 | 66.8% / 63.4% |
-| All 7 maps weighted equally × map model | 0.613 / 0.631 | 67.0% / 63.5% |
-| Elo only | 0.623 / 0.657 | 64.0% / 61.8% |
+| Veto model × map model | 0.605 / 0.622 | 67.0% / 63.3% |
+| All 7 maps weighted equally × map model | 0.605 / 0.620 | 66.5% / 63.8% |
+| Elo only | 0.623 / 0.657 | 64.0% / 61.2% |
 
-The series probability beats Elo alone (test log loss −0.024, 95% CI 0.011 – 0.036), but
-the veto model's map weights don't improve it; see
+The series probability beats Elo alone (test log loss −0.035, 95% CI −0.050 to −0.021),
+but the veto model's map weights don't improve it; see
 [Limitations](#limitations--lessons-learned). The veto model is there for the product:
 it says which maps are likely to come up, with probabilities that held up on unseen data.
+
+**Maps within a series aren't independent.** How both teams play on the day carries over
+to every map, so 2-0 sweeps are more common than independent maps would imply. The table
+above treats maps as independent; the series probability on the site adds a shared
+per-series effect (σ = 0.657 on the logit scale, fit on data from before the test
+period). Each map keeps its own probability and the series winner is practically
+unchanged (test log loss 0.622 → 0.621, same accuracy), but the score distribution is
+better: the predicted share of Bo3 series that go to a third map drops from 46.3% to
+42.4% on test, where 42.4% actually did.
 
 For context: CS2 is a high-variance game and near-perfect prediction is not a realistic
 target. See [Limitations & Lessons Learned](#limitations--lessons-learned)
@@ -102,9 +116,11 @@ below for an honest discussion of what this model can and cannot do.
 
 ## Data
 
-Source: professional CS2 match history (tier 1–3), covering **5,903 matches /
-12,235 played maps** across **483 teams** and **1,566 players**, from
-**Oct 25, 2023 to Oct 24, 2026**.
+Source: professional CS2 match history (tier 1–3), covering **6,008 matches /
+12,479 played maps** across **488 teams** and **1,569 players**, from
+**Oct 25, 2023 to Nov 7, 2026**. Many more matches have a series result (and usually the
+lineups) but no per-map rows; counting those, there are 11,426 matches (from January
+2023), and the player ratings use all of them.
 
 The raw CSVs are included under `data/raw/` (CC BY-SA 4.0, see [Data source](#data-source)).
 To refresh the data, download the latest version from Kaggle and replace these files:
@@ -121,25 +137,41 @@ enough to prevent leakage across maps of the same series.
 
 | Group | Description |
 |---|---|
-| Team Form | Rolling win rate over last 5 / 10 / all matches |
-| Map Advantage | Team's historical win rate on the specific map |
+| Player Rating | Each player's own strength rating; team strength = average of the lineup (see below) |
+| Team Form | Win rate over the last 5 matches |
 | Head-to-Head | Historical win rate between the two specific teams |
-| Player Firepower | Rolling ADR / KAST / rating of the starting roster |
-| Elo Rating | Classic iteratively-updated strength rating |
-| Map-specific Elo | Separate Elo rating per (team, map) pair |
+| Player Firepower | Rolling ADR / KAST of the starting roster, and the roster's average experience |
+| Map-specific Elo | Separate Elo rating per (team, map) pair, and the team's experience on that map |
 | Rest Days | Days since the team's previous match |
 | Win/Loss Streak | Current signed momentum streak |
 | Roster Stability | Player overlap with the team's previous match roster |
+
+The model uses 28 numeric features built from these groups (mostly each team's value and
+the difference between the two). Earlier versions also had a team Elo, form over the last
+10 / all matches, win rate on the map and a K–D difference form; with the player rating
+in place they added nothing measurable and were dropped.
+
+**Player rating.** A team name is a weak identity: a roster that moves to a new
+organisation would start from scratch, and a team that keeps its name after replacing
+most of its players would keep its old rating. So instead of a team Elo, every player has
+a Glicko rating with an uncertainty that shrinks as they play and grows while they're
+inactive (so new and returning players' ratings move faster), and a team's strength is
+the average rating of the players in its lineup. Each map is a separate result, weighted
+by its round difference (a 13-2 counts more than a 13-11); matches without per-map rows
+count by their series score. Lineups come from the map rows, or from the match's overall
+stats row when map rows are missing. If none of a team's players is known, its team-name
+Elo is used instead.
 
 ## Project structure
 
 ```
 ├── data/
 │   ├── raw/                  # input CSVs from Kaggle
-│   └── processed/            # cleaned parquet files (the API reads two of them)
+│   └── processed/            # cleaned parquet files (the API reads three of them)
 ├── src/
 │   ├── eda_cleaning.py       # step 1: cleaning & validation
 │   ├── pipeline.py           # step 2: feature engineering
+│   ├── player_rating.py      # player ratings (team strength = lineup average)
 │   ├── train.py              # step 3: model training & calibration
 │   ├── map_context.py        # each team's state on every pool map at a given time
 │   ├── veto.py               # map veto model (which maps come up)
@@ -149,7 +181,10 @@ enough to prevent leakage across maps of the same series.
 ├── api/
 │   └── main.py                # FastAPI service
 ├── web/
-│   └── index.html             # single-page UI served at /
+│   ├── index.html             # single-page UI served at /
+│   └── docs.html              # API docs served at /docs
+├── tests/
+│   └── test_train_serve_parity.py  # live features == training features
 ├── deploy/
 │   ├── huggingface/
 │   │   └── README.md          # Hugging Face Space config (front matter)
@@ -177,13 +212,14 @@ Copy `env.example` to `.env` and fill in your Supabase project URL and publishab
 Each stage must be run in order — every stage reads the previous stage's output:
 
 ```bash
-# 1. Clean raw CSVs -> data/processed/{maps_clean,matches_summary,match_veto}.parquet
+# 1. Clean raw CSVs -> data/processed/{maps_clean,matches_summary,match_veto,match_lineups}.parquet
 python -m src.eda_cleaning --raw-dir data/raw --output-dir data/processed
 
 # 2. Feature engineering -> data/processed/features_engineered.parquet
 python -m src.pipeline --processed-dir data/processed --output-dir data/processed
 
 # 3. Train + calibrate + tune -> models/champion_model.pkl
+#    (--skip-test: don't score the test period at all; the final model is still fit on all data)
 python -m src.train --features-path data/processed/features_engineered.parquet --output-dir models
 
 # 4. Map veto model -> models/veto_model.json (~5 min; uses step 3's split dates)
@@ -199,6 +235,11 @@ python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --bestof 3
 ```
 
 With `--maps`, list the picks first and the decider last.
+
+`src.veto` and `src.series` take `--skip-test` too. The series effect σ is stored in
+`models/model_metadata.json` together with the map model's version and is kept when the
+same model version is retrained; `python -m src.series --set-sigma <value>` writes a new
+one.
 
 ## Running the API
 
@@ -219,6 +260,11 @@ Web UI at `http://localhost:8000/`, API docs with a try-it box at `http://localh
 | `POST /api/v1/predict` | Predict one map; logs to Supabase if configured |
 | `POST /api/v1/predict-series` | Likely maps (or `maps` you give: picks, then the decider), each map's win probability, series probability and score distribution |
 
+Both prediction endpoints return `model_version` (currently `pg-28`), which changes when
+the feature set or the rating system changes. Logged predictions carry it in their
+`model_name` (for example `Logistic Regression [pg-28]`), so they can be matched to the
+model that made them.
+
 The API degrades gracefully if Supabase isn't configured — predictions are still
 returned, just not logged (`logged_to_db: false`). Unknown team names and tiers are
 rejected with `400` (the CLI still allows cold-start predictions for unseen teams).
@@ -226,8 +272,8 @@ rejected with `400` (the CLI still allows cold-start predictions for unseen team
 ## Deployment
 
 The `Dockerfile` builds a serve-only image: it copies just the champion model, the veto
-model and the two parquet files the predictor reads (`maps_clean`, `matches_summary`). Startup takes
-~30 s while the snapshot tables are built; memory use is ~300 MB.
+model and the three parquet files the predictor reads (`maps_clean`, `matches_summary`,
+`match_lineups`). Startup takes ~3 s while the history tables and player ratings are built.
 
 ### Live demo (VPS)
 
@@ -280,7 +326,8 @@ hf upload <user>/fragpredict . . --repo-type space \
   --include "api/*.py" --include "src/*.py" --include "web/*" \
   --include "models/champion_model.pkl" --include "models/model_metadata.json" \
   --include "models/veto_model.json" \
-  --include "data/processed/maps_clean.parquet" --include "data/processed/matches_summary.parquet"
+  --include "data/processed/maps_clean.parquet" --include "data/processed/matches_summary.parquet" \
+  --include "data/processed/match_lineups.parquet"
 hf upload <user>/fragpredict deploy/huggingface/README.md README.md --repo-type space
 ```
 
@@ -312,6 +359,14 @@ Worth being upfront about what this model can't do, not just what it can.
 
 - **CS2 is high-variance.** A ROC-AUC around 0.65 is a realistic ceiling for this
   problem, not a shortfall of the modeling approach.
+- **The live site doesn't know who will play.** The player rating needs the lineup, and
+  the lineup of an upcoming match isn't in the data. The site assumes each team's last
+  lineup with at least four known players; for teams without one (172 of the 365 in the
+  team list) it falls back to the team-name Elo. That costs accuracy: on the test period,
+  log loss is 0.6536 with the lineups that actually played and 0.6562 with the assumed
+  ones, against 0.6588 for the previous model. So in the live setting the improvement is
+  about half the measured one, and on its own it can't be told apart from the previous
+  model (−0.0026, 95% CI −0.0072 to +0.0020).
 - **Calibration drifts over time (concept drift).** The scene evolves — rosters
   change, new teams emerge. A calibration curve fit on one time period will not be
   perfectly diagonal on a later period. This was measured explicitly (not assumed)
@@ -359,26 +414,28 @@ Worth being upfront about what this model can't do, not just what it can.
   over if future features give it something to find.
   Side effect: logistic regression uses only the numeric features, so tier and
   best-of don't change a prediction (under order invariance they could only matter
-  through interactions). The map still matters through map-specific Elo, win rate and
-  experience.
+  through interactions). The map still matters through map-specific Elo and experience.
 - **The veto model knows which maps are likely, not the exact lineup.** Its most likely 3
   maps come up together about 1 time in 6. That's five times more often than chance, and
   the probability it states matches how often it happens. Single maps are easier: the
   model's favourite map is in the lineup about two times in three.
   - **Simple rule:** adding each map's 90-day play share for the two teams does almost
-    as well at naming the played maps. The model is 1 point ahead, and the 95% CI
+    as well at naming the played maps. The model is 1–2 points ahead, and the 95% CI
     includes 0.
-  - **Bo1:** with only 99 / 123 matches, the leftover-map probabilities were
+  - **Bo1:** with only 99 / 127 matches, the leftover-map probabilities were
     overconfident on validation (32% stated, 19% observed) but on target on test
-    (30% / 29%).
+    (29% / 28%).
 - **Which maps come up barely changes who wins the series.** Weighting all 7 maps equally
   predicts the series winner as well as the veto model's weights (slightly better on
   test). Even knowing the maps that were actually played doesn't help. The reason is
   that a team's win probability barely changes from map to map: the actual maps move it
-  by a median of 0.7 points.
-- **Maps aren't independent.** The series probability treats them as independent. The
-  model predicts 3-map Bo3 series 3–4 points more often than they happen, so 2-0 sweeps
-  are more common than independent maps imply.
+  by a median of less than 1 point.
+- **Map probabilities are pre-series estimates.** Because the maps of a series are linked
+  (see [Map veto and series](#map-veto-and-series)), each map's probability is the
+  estimate before the series starts. If a Bo3 reaches 1-1, the decider is usually slightly
+  closer to 50% than shown; the API doesn't return that conditional probability. The series
+  effect fixes the share of 3-map series, but its gain on the full score distribution is
+  small and within noise (test score log loss −0.0036, 95% CI −0.0090 to +0.0023).
 - **Not predicted: map order and who picked what.** Which team starts the veto isn't in
   the data, so whether a pick is map 1 or map 2 is a coin flip. Which team picked a map
   can't be told apart either. "Teams pick their own strong maps" and "teams pick to deny
@@ -386,7 +443,7 @@ Worth being upfront about what this model can't do, not just what it can.
   symmetric. The model takes the first reading as a convention. A first fit got stuck in
   a worse local optimum with the picks reversed; fitting from several starting points
   fixed that.
-- **963 Bo3 matches with missing map rows** are left out of the veto model (the map
+- **967 Bo3 matches with missing map rows** are left out of the veto model (the map
   model still uses them).
 - **Tested but not adopted** (negative results, kept for transparency): recency-weighted
   training samples, wider Optuna search (100 trials), and Optuna-tuned CatBoost all
@@ -402,8 +459,9 @@ by ektarr, licensed
 is included under `data/raw/`; the Kaggle page has the latest version.
 
 This repository and the live demo also ship processed files derived from it
-(`maps_clean.parquet`, `matches_summary.parquet`, `features_engineered.parquet` and
-`match_veto.parquet`: cleaned and restructured per match and map). Under the ShareAlike term, those files are
+(`maps_clean.parquet`, `matches_summary.parquet`, `features_engineered.parquet`,
+`match_veto.parquet` and `match_lineups.parquet`: cleaned and restructured per match and
+map). Under the ShareAlike term, those files are
 licensed CC BY-SA 4.0 as well.
 
 ## License

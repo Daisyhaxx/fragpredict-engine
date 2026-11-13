@@ -358,7 +358,8 @@
     $("lineup-hint").textContent = n === 1
       ? "Gelme: haritanın banlardan sonra kalma olasılığı. Harita listeden değiştirilebilir."
       : "Gelme: haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı. Harita sırası tahmin edilmez. " +
-        "Haritalar listeden değiştirilebilir.";
+        "Haritalar listeden değiştirilebilir. Kazanma olasılıkları seri başlamadan önceki tahmindir; seri " +
+        "decider'a kalırsa (Bo3'te 1-1) decider'da olasılık %50'ye biraz yaklaşır.";
 
     const s = r.series;
     $("series-title").textContent = n === 1 ? "Bu haritada" : "Bu haritalar oynanırsa seri";

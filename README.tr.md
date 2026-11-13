@@ -17,7 +17,7 @@ olasılığını gör. Haritaları kendin de seçebilirsin.
 İki takım ve bir harita ver — mesela Team Vitality vs Natus Vincere, Mirage'da —
 her iki taraf için kalibre edilmiş bir galibiyet olasılığı dönsün. Haritalar henüz
 belli değilse ikinci bir model harita vetosunu tahmin ediyor: hangi haritaların
-gelebileceğini, bunlarla da seri olasılığını ve skor dağılımını. Harita modeli, ~2.5
+gelebileceğini, bunlarla da seri olasılığını ve skor dağılımını. Harita modeli, ~3
 yıllık profesyonel maç geçmişiyle eğitilmiş bir logistic regression (ayrı tutulan bir
 validation döneminde XGBoost, LightGBM ve CatBoost'a denk ya da onlardan iyi çıktı),
 bir FastAPI endpoint'i üzerinden sunuluyor, tahminler de daha sonra incelenebilsin
@@ -30,8 +30,8 @@ ham CSV'ler (profesyonel maç geçmişi)
 src/eda_cleaning.py   →  temizlik, şema doğrulama, sızıntı-güvenli hedef türetme
    │
    ▼
-src/pipeline.py       →  sızıntısız feature engineering (Elo, form, H2H, kadro
-   │                      istikrarı, oyuncu performansı, harita-özel rating'ler...)
+src/pipeline.py       →  sızıntısız feature engineering (oyuncu puanları, form, H2H,
+   │                      kadro istikrarı, oyuncu performansı, harita-özel Elo...)
    ▼
 src/train.py          →  kronolojik train/val/test split, logistic regression /
    │                      XGBoost / LightGBM / CatBoost karşılaştırması (şampiyon
@@ -51,18 +51,24 @@ vetoyu bundan öğreniyor, `src/series.py` de harita modeliyle birleştirip seri
 ## Sonuçlar
 
 Mevcut şampiyon model (logistic regression, sigmoid ile kalibre edilmiş), **kesinlikle
-kronolojik, hiç görülmemiş bir test döneminde** (Mayıs–Ekim 2026) değerlendirildi.
-Şampiyon validation döneminde seçiliyor; test dönemi seçimde hiç kullanılmadı:
+kronolojik, hiç görülmemiş bir test döneminde** (28 Mayıs – 7 Kasım 2026: 1.027 maçtan
+2.080 harita) değerlendirildi. Şampiyon validation döneminde seçiliyor; test dönemi
+seçimde hiç kullanılmadı:
 
 | Metrik | Değer | %95 GA |
 |---|---|---|
-| ROC-AUC | 0.649 | 0.624 – 0.674 |
-| Log Loss | 0.658 | 0.646 – 0.671 |
-| Brier Score | 0.233 | 0.227 – 0.239 |
-| Doğruluk (@0.5) | %60.2 | %58.0 – %62.6 |
+| ROC-AUC | 0.651 | 0.626 – 0.674 |
+| Log Loss | 0.654 | 0.641 – 0.666 |
+| Brier Score | 0.231 | 0.225 – 0.237 |
+| Doğruluk (@0.5) | %60.6 | %58.4 – %62.8 |
 
-Güven aralıkları, 922 test maçı üzerinden bootstrap ile hesaplandı (aynı maçın
+Güven aralıkları, 1.027 test maçı üzerinden bootstrap ile hesaplandı (aynı maçın
 haritaları birlikte örneklenir).
+
+Aynı test döneminde modelin önceki sürümünün (takım adı Elo'su etrafında kurulu 43
+feature) log loss'u 0.6588'di; yenisi 0.0053 daha düşük (eşli bootstrap %95 GA 0.0007 –
+0.0098). Canlı site maçta oynayacak kadroları önceden bilmiyor, bu da kazancı kabaca
+yarıya indiriyor; bkz. [Sınırlamalar](#sınırlamalar-ve-çıkarılan-dersler).
 
 Tahminler **takım sırasından bağımsız**: "A vs B" ile "B vs A" her zaman birbirinin
 tam tümleyeni olan olasılıklar alır (bkz. [takım sırası yanlılığı](#sınırlamalar-ve-çıkarılan-dersler)).
@@ -75,27 +81,36 @@ iki takımın her haritadaki son dönem oynama payı, harita Elo'su, galibiyet o
 deneyimi belirliyor. Veride hangi haritaların oynandığı var, ama banlar ve vetoya hangi
 takımın başladığı yok. Bu yüzden model, oynananlarla uyumlu tüm vetoların toplamını
 kullanıyor. Dönemler harita modeliyle aynı (validation Kasım 2025 – Mayıs 2026, test
-Mayıs – Ekim 2026), Bo3 maçları:
+Mayıs – Kasım 2026), Bo3 maçları:
 
 | Validation / test | Model | Rastgele |
 |---|---|---|
-| Modelin en olası 3 haritaya verdiği olasılık | %14,4 / %14,9 | – |
-| Bu 3 haritanın tam olarak gelme oranı (sıra önemsiz) | %17,5 / %14,7 | %2,9 |
-| Oynanan haritaların modelin ilk 3'ünde olma oranı | %64,5 / %60,1 | %42,9 |
-| Decider isabeti (bilinen maçlarda) | %26,5 / %25,5 | %14,3 |
+| Modelin en olası 3 haritaya verdiği olasılık | %14,4 / %15,0 | – |
+| Bu 3 haritanın tam olarak gelme oranı (sıra önemsiz) | %17,5 / %14,0 | %2,9 |
+| Oynanan haritaların modelin ilk 3'ünde olma oranı | %64,5 / %60,5 | %42,9 |
+| Decider isabeti (bilinen maçlarda) | %26,5 / %24,9 | %14,3 |
 
-Seriyi kim kazanır (Bo3, 630 / 756 maç):
+Seriyi kim kazanır (Bo3, 630 / 851 maç):
 
 | Validation / test | Log loss | Doğruluk |
 |---|---|---|
-| Veto modeli × harita modeli | 0.614 / 0.633 | %66,8 / %63,4 |
-| 7 harita eşit ağırlıklı × harita modeli | 0.613 / 0.631 | %67,0 / %63,5 |
-| Sadece Elo | 0.623 / 0.657 | %64,0 / %61,8 |
+| Veto modeli × harita modeli | 0.605 / 0.622 | %67,0 / %63,3 |
+| 7 harita eşit ağırlıklı × harita modeli | 0.605 / 0.620 | %66,5 / %63,8 |
+| Sadece Elo | 0.623 / 0.657 | %64,0 / %61,2 |
 
-Seri olasılığı sadece Elo'yu geçiyor (test log loss −0.024, %95 GA 0.011 – 0.036), ama
-veto modelinin harita ağırlıkları onu iyileştirmiyor; bkz.
+Seri olasılığı sadece Elo'yu geçiyor (test log loss −0.035, %95 GA −0.050 ile −0.021
+arası), ama veto modelinin harita ağırlıkları onu iyileştirmiyor; bkz.
 [Sınırlamalar](#sınırlamalar-ve-çıkarılan-dersler). Veto modeli ürün için var: hangi
 haritaların gelebileceğini, görülmemiş veride tutan olasılıklarla söylüyor.
+
+**Bir serinin haritaları birbirinden bağımsız değil.** İki takımın o günkü oyunu bütün
+haritalara yansıyor, bu yüzden 2-0'lar bağımsız haritaların gerektirdiğinden daha sık.
+Yukarıdaki tablo haritaları bağımsız sayıyor; sitedeki seri olasılığı ise seri başına
+ortak bir etki ekliyor (logit ölçeğinde σ = 0,657, test döneminden önceki veriyle
+uyduruldu). Her haritanın kendi olasılığı aynı kalıyor ve seri kazananı pratikte
+değişmiyor (test log loss 0.622 → 0.621, doğruluk aynı), ama skor dağılımı düzeliyor:
+testte 3. haritaya giden Bo3 serilerinin tahmini oranı %46,3'ten %42,4'e iniyor;
+gerçekleşen oran da %42,4.
 
 Bağlam için: CS2 yüksek varyanslı bir oyun ve neredeyse-mükemmel tahmin
 gerçekçi bir hedef değil. Bu modelin neleri yapıp
@@ -104,9 +119,11 @@ neleri yapamadığına dair dürüst bir tartışma için aşağıdaki
 
 ## Veri
 
-Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **5.903 maç / 12.235 oynanan
-harita**, **483 takım** ve **1.566 oyuncu**, **25 Ekim 2023 – 24 Ekim 2026**
-aralığında.
+Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **6.008 maç / 12.479 oynanan
+harita**, **488 takım** ve **1.569 oyuncu**, **25 Ekim 2023 – 7 Kasım 2026**
+aralığında. Çok daha fazla maçın seri sonucu (ve çoğunlukla kadroları) var ama harita
+satırları yok; bunlarla birlikte 11.426 maç ediyor (Ocak 2023'ten itibaren) ve oyuncu
+puanları hepsini kullanıyor.
 
 Ham CSV'ler repoda, `data/raw/` altında bulunuyor (CC BY-SA 4.0, bkz.
 [Veri Kaynağı](#veri-kaynağı)). Veriyi güncellemek için Kaggle'dan son sürümü indirip bu
@@ -125,25 +142,40 @@ aynı serinin haritaları arasındaki sızıntıyı önlemeye yetmiyor.
 
 | Grup | Açıklama |
 |---|---|
-| Team Form | Son 5 / 10 / tüm maçlardaki galibiyet oranı |
-| Map Advantage | Takımın o spesifik haritadaki tarihsel galibiyet oranı |
+| Oyuncu Puanı | Her oyuncunun kendi güç puanı; takım gücü = kadronun ortalaması (aşağıda) |
+| Team Form | Son 5 maçtaki galibiyet oranı |
 | Head-to-Head | İki takımın birbirine karşı tarihsel galibiyet oranı |
-| Player Firepower | Başlangıç kadrosunun rolling ADR / KAST / rating'i |
-| Elo Rating | Klasik, iteratif olarak güncellenen güç puanı |
-| Harita-özel Elo | Her (takım, harita) çifti için ayrı Elo rating |
+| Player Firepower | Başlangıç kadrosunun rolling ADR / KAST'ı ve kadronun ortalama deneyimi |
+| Harita-özel Elo | Her (takım, harita) çifti için ayrı Elo rating ve takımın o haritadaki deneyimi |
 | Rest Days | Takımın önceki maçından bu yana geçen gün sayısı |
 | Win/Loss Streak | Anlık, işaretli momentum serisi |
 | Roster Stability | Bir önceki maça göre kadro örtüşmesi |
+
+Model bu gruplardan kurulan 28 sayısal feature kullanıyor (çoğu her takımın değeri ve
+iki takım arasındaki fark). Önceki sürümlerde takım Elo'su, son 10 / tüm maçlardaki form,
+haritadaki galibiyet oranı ve K–D farkı formu da vardı; oyuncu puanı varken ölçülebilir
+bir katkıları kalmadı ve çıkarıldılar.
+
+**Oyuncu puanı.** Takım adı zayıf bir kimlik: başka bir organizasyona geçen kadro sıfırdan
+başlar, oyuncularının çoğunu değiştirip adını koruyan takım ise eski puanını taşır. Bu
+yüzden takım Elo'su yerine her oyuncunun bir Glicko puanı var. Puanın belirsizliği oyuncu
+oynadıkça azalıyor, oynamadığı sürede artıyor (yeni ve uzun aradan dönen oyuncuların
+puanı daha hızlı değişiyor); takımın gücü de kadrodaki oyuncuların puan ortalaması. Her
+harita ayrı bir sonuç ve round farkıyla ağırlıklandırılıyor (13-2, 13-11'den daha çok
+sayılıyor); harita satırı olmayan maçlar seri skoruyla sayılıyor. Kadrolar harita
+satırlarından, harita satırı yoksa maçın toplam istatistik satırından geliyor. Takımın
+hiçbir oyuncusu bilinmiyorsa onun yerine takım adının Elo'su kullanılıyor.
 
 ## Proje Yapısı
 
 ```
 ├── data/
 │   ├── raw/                  # Kaggle'dan gelen girdi CSV'leri
-│   └── processed/            # temizlenmiş parquet dosyaları (API ikisini okur)
+│   └── processed/            # temizlenmiş parquet dosyaları (API üçünü okur)
 ├── src/
 │   ├── eda_cleaning.py       # adım 1: temizlik ve doğrulama
 │   ├── pipeline.py           # adım 2: feature engineering
+│   ├── player_rating.py      # oyuncu puanları (takım gücü = kadro ortalaması)
 │   ├── train.py              # adım 3: model eğitimi ve kalibrasyon
 │   ├── map_context.py        # her takımın belli bir andaki havuz haritalarındaki durumu
 │   ├── veto.py               # harita vetosu modeli (hangi haritalar gelir)
@@ -153,7 +185,10 @@ aynı serinin haritaları arasındaki sızıntıyı önlemeye yetmiyor.
 ├── api/
 │   └── main.py                # FastAPI servisi
 ├── web/
-│   └── index.html             # / adresinde sunulan tek sayfalık arayüz
+│   ├── index.html             # / adresinde sunulan tek sayfalık arayüz
+│   └── docs.html              # /docs adresinde sunulan API dokümantasyonu
+├── tests/
+│   └── test_train_serve_parity.py  # canlı feature'lar == eğitimdeki feature'lar
 ├── deploy/
 │   ├── huggingface/
 │   │   └── README.md          # Hugging Face Space ayarları (front matter)
@@ -182,13 +217,14 @@ anahtarını gir (Project Settings → API). Tahmin kaydı isteğe bağlı; bkz.
 Her aşama sırayla çalıştırılmalı — her aşama bir öncekinin çıktısını okuyor:
 
 ```bash
-# 1. Ham CSV'leri temizle -> data/processed/{maps_clean,matches_summary,match_veto}.parquet
+# 1. Ham CSV'leri temizle -> data/processed/{maps_clean,matches_summary,match_veto,match_lineups}.parquet
 python -m src.eda_cleaning --raw-dir data/raw --output-dir data/processed
 
 # 2. Feature engineering -> data/processed/features_engineered.parquet
 python -m src.pipeline --processed-dir data/processed --output-dir data/processed
 
 # 3. Eğit + kalibre et + ayarla -> models/champion_model.pkl
+#    (--skip-test: test dönemini hiç puanlama; final model yine tüm veriyle eğitilir)
 python -m src.train --features-path data/processed/features_engineered.parquet --output-dir models
 
 # 4. Harita vetosu modeli -> models/veto_model.json (~5 dk; 3. adımın bölme tarihlerini kullanır)
@@ -205,23 +241,33 @@ python -m src.predict --team1 "Team Vitality" --team2 "Natus Vincere" --bestof 3
 
 `--maps` ile önce pick'leri, en sonda decider'ı yaz.
 
+`src.veto` ve `src.series` de `--skip-test` alıyor. Seri etkisi σ, harita modelinin
+sürümüyle birlikte `models/model_metadata.json`'da saklanıyor ve aynı model sürümü yeniden
+eğitilince korunuyor; yenisini `python -m src.series --set-sigma <değer>` yazar.
+
 ## API'yi Çalıştırma
 
 ```bash
 uvicorn api.main:app --reload --port 8000
 ```
 
-Web arayüzü: `http://localhost:8000/`, interaktif dokümantasyon: `http://localhost:8000/docs`.
+Web arayüzü: `http://localhost:8000/`, deneme kutulu API dokümantasyonu: `http://localhost:8000/docs` (`web/docs.html`, `/openapi.json`'dan oluşturuluyor).
 
 | Endpoint | Açıklama |
 |---|---|
 | `GET /` | Web arayüzü (`web/index.html`) |
+| `GET /docs` | API dokümantasyonu (`web/docs.html`) |
 | `GET /health` | Servis sağlık kontrolü |
 | `GET /api/v1/teams` | Verinin son 120 gününde maça çıkmış takımlar (tahmin yine verideki her takım için yapılabilir) |
 | `GET /api/v1/maps` | Aktif harita havuzu (son 60 günde oynanan haritalar) |
 | `GET /api/v1/model` | Model adı, veri aralığı ve görülmemiş test metrikleri |
 | `POST /api/v1/predict` | Tek harita tahmini üretir; yapılandırılmışsa Supabase'e loglar |
 | `POST /api/v1/predict-series` | Muhtemel haritalar (ya da verdiğin `maps`: pick'ler, en sonda decider), her haritanın galibiyet olasılığı, seri olasılığı ve skor dağılımı |
+
+İki tahmin endpoint'i de `model_version` döndürüyor (şu an `pg-28`); feature seti ya da
+puan sistemi değişince değişir. Kaydedilen tahminlerde `model_name` içinde yer alıyor
+(örneğin `Logistic Regression [pg-28]`), böylece her kayıt onu üreten modelle
+eşleştirilebiliyor.
 
 Supabase yapılandırılmamışsa API sorunsuz şekilde çalışmaya devam eder —
 tahminler yine döner, sadece loglanmaz (`logged_to_db: false`). Bilinmeyen takım
@@ -231,8 +277,9 @@ tahminine hâlâ izin veriyor).
 ## Yayınlama
 
 `Dockerfile` sadece servis için gereken imajı kurar: champion modeli, veto modelini ve
-predictor'ın okuduğu iki parquet dosyasını (`maps_clean`, `matches_summary`) kopyalar. Açılış,
-snapshot tabloları kurulurken ~30 sn sürer; bellek kullanımı ~300 MB.
+predictor'ın okuduğu üç parquet dosyasını (`maps_clean`, `matches_summary`,
+`match_lineups`) kopyalar. Açılış, geçmiş tabloları ve oyuncu puanları kurulurken ~3 sn
+sürer.
 
 ### Canlı Demo (VPS)
 
@@ -285,7 +332,8 @@ hf upload <kullanici>/fragpredict . . --repo-type space \
   --include "api/*.py" --include "src/*.py" --include "web/*" \
   --include "models/champion_model.pkl" --include "models/model_metadata.json" \
   --include "models/veto_model.json" \
-  --include "data/processed/maps_clean.parquet" --include "data/processed/matches_summary.parquet"
+  --include "data/processed/maps_clean.parquet" --include "data/processed/matches_summary.parquet" \
+  --include "data/processed/match_lineups.parquet"
 hf upload <kullanici>/fragpredict deploy/huggingface/README.md README.md --repo-type space
 ```
 
@@ -316,6 +364,13 @@ Modelin ne yapamadığını da açıkça söylemekte fayda var, sadece ne yaptı
 
 - **CS2 yüksek varyanslı bir oyun.** ~0.65 ROC-AUC, bu problem için gerçekçi bir
   tavan — modelleme yaklaşımının bir eksikliği değil.
+- **Canlı site maçta kimin oynayacağını bilmiyor.** Oyuncu puanı kadroya ihtiyaç duyuyor,
+  oynanmamış bir maçın kadrosu ise veride yok. Site her takımın en az dört oyuncusu
+  bilinen son kadrosunu varsayıyor; böyle bir kadrosu olmayan takımlarda (takım
+  listesindeki 365 takımın 172'si) takım adının Elo'suna düşüyor. Bunun bir bedeli var:
+  test döneminde log loss, gerçekte oynayan kadrolarla 0.6536, varsayılan kadrolarla
+  0.6562; önceki modelde 0.6588. Yani canlı koşulda iyileşme ölçülenin yaklaşık yarısı ve
+  tek başına önceki modelden ayırt edilemiyor (−0.0026, %95 GA −0.0072 ile +0.0020 arası).
 - **Kalibrasyon zamanla kayıyor (concept drift).** Sahne evrimleşiyor — kadrolar
   değişiyor, yeni takımlar yükseliyor. Bir dönemde öğrenilen kalibrasyon eğrisi,
   sonraki bir dönemde mükemmel diyagonal olmayacaktır. Bu varsayılmadı, açıkça
@@ -367,25 +422,29 @@ Modelin ne yapamadığını da açıkça söylemekte fayda var, sadece ne yaptı
   eklenen feature'lar ağaç modellerine bulacak bir şey verirse onlar öne geçer.
   Yan etki: logistic regression sadece numerik feature'ları kullanıyor, bu yüzden
   seviye (tier) ve seri (BO) bir tahmini değiştirmiyor (sıradan bağımsızlık altında
-  bunlar ancak etkileşim üzerinden etkili olabilirdi). Harita ise haritaya özel Elo,
-  galibiyet oranı ve deneyim üzerinden etkisini koruyor.
+  bunlar ancak etkileşim üzerinden etkili olabilirdi). Harita ise haritaya özel Elo ve
+  deneyim üzerinden etkisini koruyor.
 - **Veto modeli hangi haritaların muhtemel olduğunu biliyor, kesin dizilimi değil.** En
   olası 3 haritası yaklaşık 6 maçta 1 birlikte geliyor. Bu rastgeleden 5 kat sık, ve
   modelin verdiği olasılık gerçekleşme sıklığıyla örtüşüyor. Tek tek haritalar daha
   kolay: modelin en olası haritası yaklaşık 3 maçta 2 dizilimde.
   - **Basit kural:** Her harita için iki takımın 90 günlük oynama payını toplamak,
-    oynanan haritaları bulmakta neredeyse aynı iyi. Model 1 puan önde ve %95 güven
+    oynanan haritaları bulmakta neredeyse aynı iyi. Model 1–2 puan önde ve %95 güven
     aralığı 0'ı içeriyor.
-  - **Bo1:** Sadece 99 / 123 maç var. Kalan harita olasılıkları validation'da fazla
-    iddialı çıktı (%32 dedi, %19 gerçekleşti), testte ise tuttu (%30 / %29).
+  - **Bo1:** Sadece 99 / 127 maç var. Kalan harita olasılıkları validation'da fazla
+    iddialı çıktı (%32 dedi, %19 gerçekleşti), testte ise tuttu (%29 / %28).
 - **Hangi haritaların geldiği seriyi kimin alacağını pek değiştirmiyor.** 7 haritaya eşit
   ağırlık vermek, seri kazananını veto modelinin ağırlıkları kadar iyi tahmin ediyor
   (testte biraz daha iyi). Gerçekte oynanan haritaları bilmek bile işe yaramıyor. Sebebi,
   bir takımın galibiyet olasılığının haritadan haritaya az değişmesi: gerçek haritalar
-  onu medyan 0,7 puan oynatıyor.
-- **Haritalar birbirinden bağımsız değil.** Seri olasılığı haritaları bağımsız sayıyor.
-  Model 3 haritalık Bo3 serilerini gerçekte olduğundan 3–4 puan fazla tahmin ediyor; yani
-  2-0'lar, bağımsız haritaların gerektirdiğinden daha sık.
+  onu medyan 1 puandan az oynatıyor.
+- **Harita olasılıkları seri öncesi tahmin.** Bir serinin haritaları birbirine bağlı
+  olduğu için (bkz. [Harita vetosu ve seri](#harita-vetosu-ve-seri)) her haritanın
+  olasılığı seri başlamadan önceki tahmin. Bo3 1-1'e gelirse decider'daki olasılık
+  çoğunlukla gösterilenden biraz daha %50'ye yakın; API bu koşullu olasılığı döndürmüyor.
+  Seri etkisi 3 haritalık serilerin oranını düzeltiyor, ama skor dağılımının tamamındaki
+  kazancı küçük ve gürültünün içinde (test skor log loss −0.0036, %95 GA −0.0090 ile
+  +0.0023 arası).
 - **Tahmin edilmeyenler: harita sırası ve kimin neyi seçtiği.** Vetoya hangi takımın
   başladığı veride yok, bu yüzden bir pick'in 1. mi 2. map mi olduğu yazı-tura. Bir
   haritayı hangi takımın seçtiği de ayırt edilemiyor. "Takımlar kendi güçlü haritasını
@@ -393,7 +452,7 @@ Modelin ne yapamadığını da açıkça söylemekte fayda var, sadece ne yaptı
   aynı derecede uyuyor, çünkü olabilirlik simetrik. Model ilk yorumu kural olarak
   alıyor. İlk eğitim, pick'lerin ters olduğu daha kötü bir yerel optimumda takılmıştı;
   birkaç farklı başlangıç noktasından eğitmek bunu düzeltti.
-- **Harita satırları eksik 963 Bo3 maçı** veto modelinden çıkarıldı (harita modeli
+- **Harita satırları eksik 967 Bo3 maçı** veto modelinden çıkarıldı (harita modeli
   onları kullanmaya devam ediyor).
 - **Test edildi ama benimsenmedi** (negatif sonuçlar, şeffaflık için burada
   tutuluyor): yakınlık-ağırlıklı eğitim örnekleri, daha geniş Optuna araması
@@ -410,8 +469,9 @@ veri seti,
 kopyası `data/raw/` altında bulunuyor; en güncel sürüm Kaggle sayfasında.
 
 Bu repoda ve canlı demoda bu veriden türetilmiş işlenmiş dosyalar da var:
-`maps_clean.parquet`, `matches_summary.parquet`, `features_engineered.parquet` ve
-`match_veto.parquet` (temizlenmiş, maç ve harita düzeyinde yeniden düzenlenmiş). Lisansın "aynı lisansla
+`maps_clean.parquet`, `matches_summary.parquet`, `features_engineered.parquet`,
+`match_veto.parquet` ve `match_lineups.parquet` (temizlenmiş, maç ve harita düzeyinde
+yeniden düzenlenmiş). Lisansın "aynı lisansla
 paylaş" şartı gereği bu dosyalar da CC BY-SA 4.0 ile paylaşılıyor.
 
 ## Lisans

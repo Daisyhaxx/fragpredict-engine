@@ -22,8 +22,8 @@ veri setiyle eğitildi. Veri seti
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) lisanslı.
 
 Bu Space'teki `data/processed/` dosyaları (`maps_clean.parquet`,
-`matches_summary.parquet`) o veri setinden türetildi: veri temizlendi, maç ve harita
-düzeyinde yeniden düzenlendi. Bu dosyalar da aynı lisansla,
+`matches_summary.parquet`, `match_lineups.parquet`) o veri setinden türetildi: veri
+temizlendi, maç ve harita düzeyinde yeniden düzenlendi. Bu dosyalar da aynı lisansla,
 [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/) ile paylaşılıyor.
 `models/` altındaki eğitilmiş model de aynı veriden türetildiği için aynı lisansla
 işaretlendi.
