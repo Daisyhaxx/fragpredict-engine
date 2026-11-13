@@ -128,6 +128,7 @@ app.add_middleware(
 # Açıklamalar herkese açık API dokümanında (/docs) aynen görünür.
 TEAM_HINT = "`GET /api/v1/teams` listesindeki yazımla aynı olmalı."
 P1 = "team1'in kazanma olasılığı (0–1)."
+MODEL_VERSION_HINT = "Harita modelinin sürümü (özellik seti ve güç puanı); model değişince değişir."
 
 
 class PredictRequest(BaseModel):
@@ -151,6 +152,7 @@ class PredictResponse(BaseModel):
     team2_win_probability: float = Field(description="1 − team1_win_probability.")
     predicted_winner: str = Field(description="Kazanma olasılığı yüksek olan takım.")
     model: str = Field(description="Tahmini üreten model.")
+    model_version: str = Field(description=MODEL_VERSION_HINT)
     logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
                                            "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
@@ -212,6 +214,7 @@ class SeriesResponse(BaseModel):
         description="Haritalar henüz belli değilken seri sonucu: olası bütün dizilimlerin olasılıklarıyla ağırlıklı ortalama.")
     maps: list[MapProbability] = Field(description="Veto havuzundaki her harita, gelme olasılığına göre sıralı.")
     model: str = Field(description="Tahmini üreten modeller.")
+    model_version: str = Field(description=MODEL_VERSION_HINT)
     logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
                                            "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
@@ -296,6 +299,14 @@ def _match_key(result: dict, detail) -> tuple:
     return (*sorted((result["team1"], result["team2"])), detail)
 
 
+def _logged_model_name(result: dict) -> str:
+    """Tablolarda ayrı bir sürüm kolonu yok: sürüm model adına eklenir (ör. "Logistic Regression
+    [pg-28]"), canlı tahminler sonuçlarla eşleştirilirken hangi modelin ürettiği ayırt edilsin diye.
+    Faz 3 öncesi kayıtlarda yalnız model adı var (takım adı Elo'su, 43 özellik)."""
+    version = result.get("model_version")
+    return f"{result['model']} [{version}]" if version else result["model"]
+
+
 # --------------------------------------------------------------------------- #
 # Yardımcı: Supabase'e loglama (asla ana akışı bozmamalı)
 # --------------------------------------------------------------------------- #
@@ -315,7 +326,7 @@ def _log_prediction_to_supabase(result: dict) -> bool:
             "team1_win_probability": result["team1_win_probability"],
             "team2_win_probability": result["team2_win_probability"],
             "predicted_winner": result["predicted_winner"],
-            "model_name": result["model"],
+            "model_name": _logged_model_name(result),
         }
         # minimal: anahtarın okuma izni yok (sadece INSERT); varsayılan 'representation'
         # eklenen satırı geri okumaya çalışır ve RLS'e takılır.
@@ -350,7 +361,7 @@ def _log_series_to_supabase(result: dict) -> bool:
             "score_probabilities": series["score_probabilities"],
             "overall_team1_win_probability": result["series_overall"]["team1_win_probability"],
             "map_probabilities": result["maps"],
-            "model_name": result["model"],
+            "model_name": _logged_model_name(result),
         }
         supabase.table("series_predictions").insert(row, returning=ReturnMethod.minimal).execute()
         return True
@@ -407,7 +418,9 @@ def list_maps():
          description="Modelin eğitildiği veri aralığı ve eğitimde görmediği dönemde ölçülen başarısı.")
 def model_info():
     meta = state["predictor"].metadata
-    metrics = meta["test_metrics_calibrated"]
+    # Kilitli test henüz çalıştırılmadıysa (train.py --skip-test) metrik yok: boş sözlük döner,
+    # uç nokta çökmez. Yayına alınacak model test metrikleriyle eğitilmiş olmalı.
+    metrics = meta.get("test_metrics_calibrated") or {}
     return ModelInfoResponse(
         model=meta["champion_model_name"],
         data_from=meta["deployed_train_date_range"][0][:10],

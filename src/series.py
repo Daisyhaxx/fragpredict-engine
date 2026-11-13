@@ -18,7 +18,8 @@ q_m gerekiyor. Maç seviyesi feature'lar (form, Elo, kadro...) haritadan bağım
 hâliyle geliyor -- oynanan haritalarda features_engineered.parquet ile birebir aynı.
 
 Kullanım:
-    python -m src.series    -> test döneminde seri tahminini değerlendirir (models/series_eval.json)
+    python -m src.series    -> validation ve test döneminde seri tahminini değerlendirir (models/series_eval.json)
+    python -m src.series --skip-test   -> yalnız validation
 """
 
 from __future__ import annotations
@@ -165,16 +166,22 @@ def oracle_series(q: np.ndarray, P: np.ndarray, names: np.ndarray, veto: pd.Data
     return out
 
 
-def evaluate_series(processed_dir: Path, models_dir: Path) -> dict:
+def evaluate_series(processed_dir: Path, models_dir: Path, evaluate_test: bool = True) -> dict:
     """Validation ve test dönemlerinde ayrı ayrı. Karar (ör. haritaları veto olasılığıyla mı
-    eşit mi ağırlıklandırmak) validation'a göre verilir, test sadece rapor."""
+    eşit mi ağırlıklandırmak) validation'a göre verilir, test sadece rapor. evaluate_test=False:
+    test dönemi hiç değerlendirilmez (yeni model kilitli testten önce)."""
     with open(models_dir / "model_metadata.json", encoding="utf-8") as f:
         md = json.load(f)
     periods = {
         "validation": (pd.Timestamp(md["val_date_range"][0]), pd.Timestamp(md["test_date_range"][0])),
-        "test": (pd.Timestamp(md["test_date_range"][0]), pd.Timestamp.max),
     }
+    if evaluate_test:
+        periods["test"] = (pd.Timestamp(md["test_date_range"][0]), pd.Timestamp.max)
     report = {name: _evaluate_period(processed_dir, models_dir, md, *bounds) for name, bounds in periods.items()}
+    if not evaluate_test:
+        report["test"] = None
+        report["test_evaluation"] = "atlandı (--skip-test)"
+    report["model_version"] = md.get("model_version")
     logger.info("Seri tahmini değerlendirmesi:\n%s", json.dumps(report, ensure_ascii=False, indent=2))
     with open(models_dir / "series_eval.json", "w", encoding="utf-8") as f:
         json.dump(report, f, indent=2, ensure_ascii=False)
@@ -286,11 +293,12 @@ def _evaluate_period(processed_dir: Path, models_dir: Path, md: dict,
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="Seri tahmininin test dönemi değerlendirmesi.")
+    parser = argparse.ArgumentParser(description="Seri tahmininin validation / test dönemi değerlendirmesi.")
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
+    parser.add_argument("--skip-test", action="store_true", help="Test dönemini değerlendirme (yalnız validation)")
     args = parser.parse_args()
-    evaluate_series(args.processed_dir, args.models_dir)
+    evaluate_series(args.processed_dir, args.models_dir, evaluate_test=not args.skip_test)
 
 
 if __name__ == "__main__":

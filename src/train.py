@@ -24,6 +24,7 @@ ile aynı fonksiyon, yani raporlanan metrikler servisin gerçekte ürettiği tah
 
 Kullanım:
     python -m src.train --features-path data/processed/features_engineered.parquet --output-dir models
+    python -m src.train --skip-test   # test dönemini hiç değerlendirmeden (bkz. TrainConfig.evaluate_test)
 """
 
 from __future__ import annotations
@@ -55,6 +56,7 @@ from sklearn.model_selection import TimeSeriesSplit
 from sklearn.pipeline import Pipeline, make_pipeline
 from sklearn.preprocessing import StandardScaler
 
+from src.pipeline import PERF_FORM_SUFFIXES
 from src.symmetry import augment_with_mirror, order_asymmetry, symmetric_proba
 
 logging.basicConfig(
@@ -63,6 +65,11 @@ logging.basicConfig(
     datefmt="%H:%M:%S",
 )
 logger = logging.getLogger("train")
+
+# Özellik seti / güç puanı sürümü: metadata'ya ve API yanıtlarına yazılır, canlı tahmin
+# kayıtlarında hangi modelin çalıştığı ayırt edilsin diye. Özellik seti ya da puan sistemi
+# değişince artırılır. "elo-43": takım adı Elo'su + 43 özellik (Faz 3 öncesi).
+MODEL_VERSION = "pg-28"
 
 
 # --------------------------------------------------------------------------- #
@@ -87,29 +94,31 @@ class TrainConfig:
     optuna_n_splits: int = 4
     final_fit: bool = True  # değerlendirme sonrası dağıtılacak modeli tüm veriyle yeniden eğit
     seed: int = 42  # tüm modellerin ve Optuna'nın seed'i -- seçimin şansa duyarlılığını ölçmek için değiştirilebilir
+    # False: test dönemi HİÇ değerlendirilmez (metrik, kalibrasyon eğrisi, sınıf dengesi yok);
+    # seçim ve kalibrasyon zaten validation'da. Yeni bir model, kilitli test bir kez ve ayrıca
+    # çalıştırılana kadar bu kipte eğitilir (CLI: --skip-test). Final fit yine tüm veriyle.
+    evaluate_test: bool = True
 
+    # 28 sayısal özellik (Faz 3, experiments/phase2 `ph2_4a_dropL1`). Sıra deneydekiyle aynı:
+    # eski 43 kolonun kalanları eski sırasıyla, en sonda diff_pg. Çıkarılanlar: takım adı
+    # Elo'su (yerine oyuncu puanı diff_pg), form_last10 / form_career / map_win_rate /
+    # team_kddiff_form üçlüleri (L1 her walk-forward bloğunda attı) ve team1_h2h_matches_played
+    # (ayna eğitimli LR'da ağırlığı tam sıfır).
     numeric_features: tuple = (
-        "team1_form_last5", "team1_form_last10", "team1_form_career",
-        "team2_form_last5", "team2_form_last10", "team2_form_career",
-        "team1_h2h_win_rate", "team1_h2h_matches_played",
-        "team1_map_win_rate", "team1_map_experience", "team1_map_elo",
-        "team2_map_win_rate", "team2_map_experience", "team2_map_elo",
-        "team1_team_adr_form", "team1_team_kast_form", "team1_team_kddiff_form",
-        "team2_team_adr_form", "team2_team_kast_form", "team2_team_kddiff_form",
+        "team1_form_last5", "team2_form_last5",
+        "team1_h2h_win_rate",
+        "team1_map_experience", "team1_map_elo",
+        "team2_map_experience", "team2_map_elo",
+        "team1_team_adr_form", "team1_team_kast_form",
+        "team2_team_adr_form", "team2_team_kast_form",
         "team1_roster_avg_experience", "team2_roster_avg_experience",
-        "team1_elo", "team2_elo", "team1_rest_days", "team2_rest_days",
+        "team1_rest_days", "team2_rest_days",
         "team1_streak", "team2_streak",
         "team1_roster_overlap_prev", "team2_roster_overlap_prev",
-        "diff_form_last5", "diff_form_last10", "diff_form_career",
-        "diff_map_win_rate", "diff_map_elo", "diff_h2h_win_rate",
-        "diff_team_adr_form", "diff_team_kast_form", "diff_team_kddiff_form",
-        "diff_elo", "diff_rest_days", "diff_streak", "diff_roster_overlap_prev",
-        # NOT: is_major/is_qualifier ve interaction feature'ları (diff_elo_x_tier1 vb.)
-        # pipeline.py'de hesaplanıyor ve parquet'te MEVCUT, ama CatBoost şampiyon
-        # modelde test edildiğinde performansı hafifçe KÖTÜLEŞTİRDİĞİ için (ROC-AUC
-        # 0.6531 -> 0.6517) bilinçli olarak burada KULLANILMIYOR. XGBoost'ta izole
-        # test hafif bir iyileşme göstermişti, ama asıl şampiyon model CatBoost
-        # olduğu için nihai karar CatBoost'un test sonucuna göre verildi.
+        "diff_form_last5", "diff_map_elo", "diff_h2h_win_rate",
+        "diff_team_adr_form", "diff_team_kast_form",
+        "diff_rest_days", "diff_streak", "diff_roster_overlap_prev",
+        "diff_pg",
     )
     categorical_features: tuple = ("map_name", "tier", "bestOf")
 
@@ -154,6 +163,18 @@ def chronological_split(df: pd.DataFrame, cfg: TrainConfig):
         logger.info("Split -> %-5s: %5d satır, %4d maç (%s -> %s)", name, len(part), part["match_id"].nunique(),
                     part["datetime"].min(), part["datetime"].max())
     return train_df, val_df, test_df
+
+
+def firepower_fill_from_table(df: pd.DataFrame) -> dict[str, float]:
+    """Tahminde oyuncu verisi olmayan kadronun ADR/KAST formu: eğitim tablosundaki team1 ve team2
+    doldurma değerlerinin (kolon medyanı; medyanla doldurmak medyanı değiştirmez) ortalaması, iki
+    tarafa da aynı değer. Kaynakta team1 çoğunlukla güçlü taraf olduğu için iki medyan farklı
+    (ör. ADR 73,25 / 72,78); tahminde taraf başına değer kullanmak takım sırasını sonuca sokardı."""
+    fill = {}
+    for suffix in PERF_FORM_SUFFIXES:
+        a, b = f"team1_team{suffix}", f"team2_team{suffix}"
+        fill[a] = fill[b] = (float(df[a].median()) + float(df[b].median())) / 2
+    return fill
 
 
 def build_category_levels(df: pd.DataFrame, cfg: TrainConfig) -> dict[str, list[str]]:
@@ -296,6 +317,18 @@ def train_catboost(X_train, y_train, X_val, y_val, cat_cols, seed: int = 42) -> 
     return model
 
 
+def make_logistic_regression(numeric_cols) -> Pipeline:
+    """Eğitilmemiş LR pipeline'ı (deney düzeneği de walk-forward ölçümünde bunu kullanabilsin)."""
+    return make_pipeline(
+        ColumnTransformer(
+            [("num", SimpleImputer(strategy="constant", fill_value=0.5), list(numeric_cols))],
+            remainder="drop", verbose_feature_names_out=False,
+        ),
+        StandardScaler(),
+        LogisticRegression(max_iter=1000),
+    )
+
+
 def train_logistic_regression(X_train, y_train, numeric_cols) -> Pipeline:
     """Sadece numerik feature'larla doğrusal model. Hem ağaç modellerinin gerçekten
     ekstra sinyal yakalayıp yakalamadığının sağlaması, hem de tam bir şampiyon adayı.
@@ -304,14 +337,7 @@ def train_logistic_regression(X_train, y_train, numeric_cols) -> Pipeline:
     şekilde (ham feature tablosu üzerinden) çağırabilsin. Sadece sklearn bileşenleri
     kullanılıyor: özel bir fonksiyon (ör. lambda) pickle edilemez ya da yüklenirken
     train.py'yi -- ve eğitim bağımlılıklarını -- servis imajına import ettirirdi."""
-    model = make_pipeline(
-        ColumnTransformer(
-            [("num", SimpleImputer(strategy="constant", fill_value=0.5), list(numeric_cols))],
-            remainder="drop", verbose_feature_names_out=False,
-        ),
-        StandardScaler(),
-        LogisticRegression(max_iter=1000),
-    )
+    model = make_logistic_regression(numeric_cols)
     model.fit(X_train, y_train)
     return model
 
@@ -451,7 +477,7 @@ def select_best_calibration(model, X_val, y_val, min_isotonic_samples: int = 500
     return best_name, candidates[best_name][0]
 
 
-def plot_calibration_curve(y_true, proba_raw, proba_calibrated, output_path: Path):
+def plot_calibration_curve(y_true, proba_raw, proba_calibrated, output_path: Path, split_name: str = "Test Seti"):
     fig, ax = plt.subplots(figsize=(6, 6))
     for label, proba in (("Kalibrasyon öncesi", proba_raw), ("Kalibrasyon sonrası", proba_calibrated)):
         frac_pos, mean_pred = calibration_curve(y_true, proba, n_bins=10, strategy="quantile")
@@ -459,7 +485,7 @@ def plot_calibration_curve(y_true, proba_raw, proba_calibrated, output_path: Pat
     ax.plot([0, 1], [0, 1], linestyle="--", color="gray", label="Mükemmel kalibrasyon")
     ax.set_xlabel("Tahmin edilen olasılık")
     ax.set_ylabel("Gerçekleşen galibiyet oranı")
-    ax.set_title("Kalibrasyon Eğrisi (Test Seti)")
+    ax.set_title(f"Kalibrasyon Eğrisi ({split_name})")
     ax.legend()
     fig.tight_layout()
     fig.savefig(output_path, dpi=120)
@@ -505,8 +531,13 @@ def run(cfg: TrainConfig) -> None:
     X_val, y_val = get_xy(val_df, cfg, feature_cols, category_levels)
     X_test, y_test = get_xy(test_df, cfg, feature_cols, category_levels)
 
-    logger.info("Sınıf dengesi (kaynak sırası) -> train: %.3f | val: %.3f | test: %.3f",
-                y_train.mean(), y_val.mean(), y_test.mean())
+    if cfg.evaluate_test:
+        logger.info("Sınıf dengesi (kaynak sırası) -> train: %.3f | val: %.3f | test: %.3f",
+                    y_train.mean(), y_val.mean(), y_test.mean())
+    else:
+        logger.warning("--skip-test: test dönemi (%d harita) DEĞERLENDİRİLMEYECEK; sadece final fit'e girer.",
+                       len(test_df))
+        logger.info("Sınıf dengesi (kaynak sırası) -> train: %.3f | val: %.3f", y_train.mean(), y_val.mean())
 
     # Ayna satırlar her bölüme KENDİ İÇİNDE eklenir (bkz. src/symmetry.py). Test seti
     # genişletilmez: değerlendirme symmetric_proba ile, kaynak sıradaki etiketlerle yapılır.
@@ -547,19 +578,29 @@ def run(cfg: TrainConfig) -> None:
     best_raw_model = candidate_models[best_name]
     logger.info("Kazanan model (validation log_loss): %s", best_name)
 
-    test_table = compare_models(candidate_models, X_test, y_test, "TEST seti -- sadece rapor, seçimde kullanılmadı")
+    test_table = None
+    if cfg.evaluate_test:
+        test_table = compare_models(candidate_models, X_test, y_test, "TEST seti -- sadece rapor, seçimde kullanılmadı")
 
     # ---- Kalibrasyon (seçim validation'da yapılır, test setine dokunulmaz) ----
     logger.info("--- Kalibrasyon stratejisi seçiliyor (isotonic vs sigmoid vs ham) ---")
     calib_strategy, calibrated_model = select_best_calibration(best_raw_model, X_val, y_val)
-    calibrated_proba = symmetric_proba(calibrated_model, X_test)
-    raw_best_proba = symmetric_proba(best_raw_model, X_test)
-    logger.info("Sıra tutarsızlığı, ortalamadan ÖNCE (test, ort. |f(A,B)+f(B,A)-1|): %.4f "
-                "-> symmetric_proba sonrası tanım gereği 0", order_asymmetry(calibrated_model, X_test))
 
-    logger.info("--- Final karşılaştırma (%s, TEST seti, kalibrasyon kararı görmeden) ---", best_name)
-    evaluate(f"{best_name} (ham)", y_test, raw_best_proba)
-    evaluate(f"{best_name} (final, strateji={calib_strategy})", y_test, calibrated_proba)
+    test_metrics, calib_gain = None, None
+    if cfg.evaluate_test:
+        calibrated_proba = symmetric_proba(calibrated_model, X_test)
+        raw_best_proba = symmetric_proba(best_raw_model, X_test)
+        logger.info("Sıra tutarsızlığı, ortalamadan ÖNCE (test, ort. |f(A,B)+f(B,A)-1|): %.4f "
+                    "-> symmetric_proba sonrası tanım gereği 0", order_asymmetry(calibrated_model, X_test))
+
+        logger.info("--- Final karşılaştırma (%s, TEST seti, kalibrasyon kararı görmeden) ---", best_name)
+        evaluate(f"{best_name} (ham)", y_test, raw_best_proba)
+        evaluate(f"{best_name} (final, strateji={calib_strategy})", y_test, calibrated_proba)
+        test_metrics = evaluate(f"{best_name} (final)", y_test, calibrated_proba)
+        calib_gain = log_loss(y_test, raw_best_proba) - test_metrics["log_loss"]
+    else:
+        logger.info("Sıra tutarsızlığı, ortalamadan ÖNCE (validation, ort. |f(A,B)+f(B,A)-1|): %.4f "
+                    "-> symmetric_proba sonrası tanım gereği 0", order_asymmetry(calibrated_model, X_val))
 
     # ---- Kayıt ----
     cfg.output_dir.mkdir(parents=True, exist_ok=True)
@@ -567,9 +608,6 @@ def run(cfg: TrainConfig) -> None:
     # Değerlendirilen (sadece train ile eğitilmiş) modeller -- tekrar üretilebilirlik için saklanıyor
     joblib.dump(calibrated_model, cfg.output_dir / "champion_model_eval.pkl")
     joblib.dump(best_raw_model, cfg.output_dir / "champion_model_raw.pkl")
-
-    test_metrics = evaluate(f"{best_name} (final)", y_test, calibrated_proba)
-    calib_gain = log_loss(y_test, raw_best_proba) - test_metrics["log_loss"]
 
     # ---- Final fit: dağıtılacak model TÜM veriyle eğitilir ----
     if cfg.final_fit:
@@ -579,7 +617,7 @@ def run(cfg: TrainConfig) -> None:
         # Tüm veri kullanıldığı için kalibrasyonu öğrenecek ayrı bir dönem kalmıyor; model
         # kalibrasyonsuz dağıtılıyor. Değerlendirmede kalibrasyonun katkısı ölçülüp
         # metadata'ya yazılıyor -- belirgin çıkarsa bu karar yeniden düşünülmeli.
-        if calib_gain > 0.005:
+        if calib_gain is not None and calib_gain > 0.005:
             logger.warning("Kalibrasyon testte LogLoss'u %.4f iyileştirmişti; final model kalibrasyonsuz. "
                            "Bu fark büyük, yakından bak.", calib_gain)
         deployed_desc = (f"final fit (tüm veri, {len(df)} harita + aynaları = {len(X_all)} satır, "
@@ -595,36 +633,48 @@ def run(cfg: TrainConfig) -> None:
 
     metadata = {
         "champion_model_name": best_name,
+        "model_version": MODEL_VERSION,
         "champion_selection": "validation log_loss (test seti seçimde kullanılmadı)",
         "seed": cfg.seed,
         "deployed_model": deployed_desc,
         "deployed_train_date_range": final_range,
         "calibration_strategy": calib_strategy,
-        "calibration_logloss_gain_on_test": round(float(calib_gain), 4),
+        "calibration_logloss_gain_on_test": None if calib_gain is None else round(float(calib_gain), 4),
         "feature_cols": feature_cols,
         "numeric_features": numeric_cols,
         "categorical_features": list(cfg.categorical_features),
         "category_levels": category_levels,
         "target_col": cfg.target_col,
         "order_invariance": "ayna satırlarla eğitim + tahminde iki sıranın ortalaması (src/symmetry.py)",
+        # Oyuncu verisi olmayan kadronun ADR/KAST formu (predict.py). Eğitim tablosu her kolonu kendi
+        # medyanıyla dolduruyor (pipeline.fill_missing_features); team1 ve team2 medyanları farklı
+        # olduğu için tahminde iki tarafa ikisinin ortalaması verilir -- yoksa takım sırası sonucu
+        # değiştirirdi (P(A,B) + P(B,A) != 1).
+        "firepower_fill": firepower_fill_from_table(df),
         "split_boundaries": {"val_start": str(pd.Timestamp(cfg.val_start)),
                              "test_start": str(pd.Timestamp(cfg.test_start)),
                              "unit": "maç (haritalarının en erken datetime'ı)"},
         "eval_train_date_range": [str(train_df["datetime"].min()), str(train_df["datetime"].max())],
         "val_date_range": [str(val_df["datetime"].min()), str(val_df["datetime"].max())],
         "test_date_range": [str(test_df["datetime"].min()), str(test_df["datetime"].max())],
+        "test_evaluation": ("yapıldı" if cfg.evaluate_test else
+                            "atlandı (--skip-test): test dönemi değerlendirilmedi, sadece final fit'e girdi"),
         "test_metrics_calibrated": test_metrics,
         # Ham (kalibrasyonsuz) aday metrikleri; şampiyon 'validation' tablosuna göre seçildi
         "candidate_metrics": {
             "validation": val_table.round(4).to_dict(orient="index"),
-            "test": test_table.round(4).to_dict(orient="index"),
+            "test": None if test_table is None else test_table.round(4).to_dict(orient="index"),
         },
     }
     with open(cfg.output_dir / "model_metadata.json", "w", encoding="utf-8") as f:
         json.dump(metadata, f, indent=2, ensure_ascii=False)
     logger.info("Metadata kaydedildi -> %s", cfg.output_dir / "model_metadata.json")
 
-    plot_calibration_curve(y_test, raw_best_proba, calibrated_proba, cfg.output_dir / "calibration_curve.png")
+    if cfg.evaluate_test:
+        plot_calibration_curve(y_test, raw_best_proba, calibrated_proba, cfg.output_dir / "calibration_curve.png")
+    else:
+        plot_calibration_curve(y_val, symmetric_proba(best_raw_model, X_val), symmetric_proba(calibrated_model, X_val),
+                               cfg.output_dir / "calibration_curve.png", split_name="Validation Seti")
 
     plot_feature_importance(best_raw_model, feature_cols, cfg.output_dir / "feature_importance.png")
 
@@ -638,13 +688,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--no-final-fit", action="store_true",
                         help="Dağıtılacak modeli tüm veriyle yeniden eğitme (sadece değerlendirme modeli kaydedilir)")
     parser.add_argument("--seed", type=int, default=42, help="Tüm modellerin ve Optuna'nın seed'i")
+    parser.add_argument("--skip-test", action="store_true",
+                        help="Test dönemini hiç değerlendirme (metrik, kalibrasyon eğrisi yok); seçim ve "
+                             "kalibrasyon validation'da, final fit yine tüm veriyle")
     return parser.parse_args()
 
 
 def main() -> None:
     args = parse_args()
     cfg = TrainConfig(features_path=args.features_path, output_dir=args.output_dir,
-                      final_fit=not args.no_final_fit, seed=args.seed)
+                      final_fit=not args.no_final_fit, seed=args.seed, evaluate_test=not args.skip_test)
     run(cfg)
 
 

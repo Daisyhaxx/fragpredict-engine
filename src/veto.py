@@ -40,6 +40,7 @@ AYNA SİMETRİSİ VE ÇOKLU BAŞLANGIÇ:
 
 Kullanım:
     python -m src.veto            -> eğit, validation/test'te raporla, models/veto_model.json yaz
+    python -m src.veto --skip-test -> aynısı, test dönemi değerlendirilmeden
 """
 
 from __future__ import annotations
@@ -595,6 +596,8 @@ class VetoConfig:
     models_dir: Path = Path("models")
     warmup_days: int = 90  # ilk 90 gün: oynama payı penceresi henüz dolmamış
     alphas: tuple = (1.0, 2.0, 5.0, 10.0)
+    # False: test dönemi değerlendirilmez (alpha seçimi zaten validation'da); final fit yine tüm veriyle.
+    evaluate_test: bool = True
 
 
 def load_split_bounds(models_dir: Path) -> tuple[pd.Timestamp, pd.Timestamp]:
@@ -651,7 +654,11 @@ def run(cfg: VetoConfig) -> dict:
         logger.info("  %-16s ban: %+.3f  pick: %+.3f", f, wb, wp)
 
     report_val = evaluate(models, val, ctx_rows, "VALIDATION")
-    report_test = evaluate(models, test, ctx_rows, "TEST")
+    report_test = None
+    if cfg.evaluate_test:
+        report_test = evaluate(models, test, ctx_rows, "TEST")
+    else:
+        logger.warning("--skip-test: veto modeli test döneminde değerlendirilmedi.")
 
     # Dağıtılacak model: aynı ayarlarla tüm veri
     final = VetoModel(FEATURES, alpha=alpha).fit(prepare(veto, ctx_rows, alpha)[0])
@@ -665,6 +672,7 @@ def run(cfg: VetoConfig) -> dict:
         "test_range": [str(test["datetime"].min()), str(test["datetime"].max())],
         "final_fit_matches": int(len(veto)),
         "validation": report_val,
+        "test_evaluation": "yapıldı" if cfg.evaluate_test else "atlandı (--skip-test)",
         "test": report_test,
     }
     cfg.models_dir.mkdir(parents=True, exist_ok=True)
@@ -678,8 +686,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(description="Harita seçimi (veto) modeli eğitimi ve değerlendirmesi.")
     parser.add_argument("--processed-dir", type=Path, default=Path("data/processed"))
     parser.add_argument("--models-dir", type=Path, default=Path("models"))
+    parser.add_argument("--skip-test", action="store_true", help="Test dönemini değerlendirme (yalnız validation)")
     args = parser.parse_args()
-    run(VetoConfig(processed_dir=args.processed_dir, models_dir=args.models_dir))
+    run(VetoConfig(processed_dir=args.processed_dir, models_dir=args.models_dir, evaluate_test=not args.skip_test))
 
 
 if __name__ == "__main__":

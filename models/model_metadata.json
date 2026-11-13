@@ -1,5 +1,6 @@
 {
   "champion_model_name": "Logistic Regression",
+  "model_version": "pg-28",
   "champion_selection": "validation log_loss (test seti seçimde kullanılmadı)",
   "seed": 42,
   "deployed_model": "final fit (tüm veri, 12479 harita + aynaları = 24958 satır, doğrusal model, kalibrasyonsuz)",
@@ -8,32 +9,21 @@
     "2026-11-07 12:45:00"
   ],
   "calibration_strategy": "sigmoid",
-  "calibration_logloss_gain_on_test": 0.0007,
+  "calibration_logloss_gain_on_test": null,
   "feature_cols": [
     "team1_form_last5",
-    "team1_form_last10",
-    "team1_form_career",
     "team2_form_last5",
-    "team2_form_last10",
-    "team2_form_career",
     "team1_h2h_win_rate",
-    "team1_h2h_matches_played",
-    "team1_map_win_rate",
     "team1_map_experience",
     "team1_map_elo",
-    "team2_map_win_rate",
     "team2_map_experience",
     "team2_map_elo",
     "team1_team_adr_form",
     "team1_team_kast_form",
-    "team1_team_kddiff_form",
     "team2_team_adr_form",
     "team2_team_kast_form",
-    "team2_team_kddiff_form",
     "team1_roster_avg_experience",
     "team2_roster_avg_experience",
-    "team1_elo",
-    "team2_elo",
     "team1_rest_days",
     "team2_rest_days",
     "team1_streak",
@@ -41,47 +31,32 @@
     "team1_roster_overlap_prev",
     "team2_roster_overlap_prev",
     "diff_form_last5",
-    "diff_form_last10",
-    "diff_form_career",
-    "diff_map_win_rate",
     "diff_map_elo",
     "diff_h2h_win_rate",
     "diff_team_adr_form",
     "diff_team_kast_form",
-    "diff_team_kddiff_form",
-    "diff_elo",
     "diff_rest_days",
     "diff_streak",
     "diff_roster_overlap_prev",
+    "diff_pg",
     "map_name",
     "tier",
     "bestOf"
   ],
   "numeric_features": [
     "team1_form_last5",
-    "team1_form_last10",
-    "team1_form_career",
     "team2_form_last5",
-    "team2_form_last10",
-    "team2_form_career",
     "team1_h2h_win_rate",
-    "team1_h2h_matches_played",
-    "team1_map_win_rate",
     "team1_map_experience",
     "team1_map_elo",
-    "team2_map_win_rate",
     "team2_map_experience",
     "team2_map_elo",
     "team1_team_adr_form",
     "team1_team_kast_form",
-    "team1_team_kddiff_form",
     "team2_team_adr_form",
     "team2_team_kast_form",
-    "team2_team_kddiff_form",
     "team1_roster_avg_experience",
     "team2_roster_avg_experience",
-    "team1_elo",
-    "team2_elo",
     "team1_rest_days",
     "team2_rest_days",
     "team1_streak",
@@ -89,18 +64,14 @@
     "team1_roster_overlap_prev",
     "team2_roster_overlap_prev",
     "diff_form_last5",
-    "diff_form_last10",
-    "diff_form_career",
-    "diff_map_win_rate",
     "diff_map_elo",
     "diff_h2h_win_rate",
     "diff_team_adr_form",
     "diff_team_kast_form",
-    "diff_team_kddiff_form",
-    "diff_elo",
     "diff_rest_days",
     "diff_streak",
-    "diff_roster_overlap_prev"
+    "diff_roster_overlap_prev",
+    "diff_pg"
   ],
   "categorical_features": [
     "map_name",
@@ -134,6 +105,12 @@
   },
   "target_col": "team1_map_win",
   "order_invariance": "ayna satırlarla eğitim + tahminde iki sıranın ortalaması (src/symmetry.py)",
+  "firepower_fill": {
+    "team1_team_adr_form": 72.9975,
+    "team2_team_adr_form": 72.9975,
+    "team1_team_kast_form": 71.88123611111112,
+    "team2_team_kast_form": 71.88123611111112
+  },
   "split_boundaries": {
     "val_start": "2025-11-07 13:10:00",
     "test_start": "2026-05-28 20:00:00",
@@ -151,77 +128,41 @@
     "2026-05-28 20:00:00",
     "2026-11-07 12:45:00"
   ],
-  "test_metrics_calibrated": {
-    "model": "Logistic Regression (final)",
-    "roc_auc": 0.6470172750069657,
-    "log_loss": 0.6581614615790523,
-    "brier_score": 0.2328397243153697,
-    "accuracy_at_0.5": 0.5975961538461538
-  },
+  "test_evaluation": "atlandı (--skip-test): test dönemi değerlendirilmedi, sadece final fit'e girdi",
+  "test_metrics_calibrated": null,
   "candidate_metrics": {
     "validation": {
       "Logistic Regression": {
-        "roc_auc": 0.6505,
-        "log_loss": 0.6483,
-        "brier_score": 0.2287,
+        "roc_auc": 0.6586,
+        "log_loss": 0.6436,
+        "brier_score": 0.2267,
+        "accuracy_at_0.5": 0.6236
+      },
+      "XGBoost (varsayılan)": {
+        "roc_auc": 0.6557,
+        "log_loss": 0.6452,
+        "brier_score": 0.2272,
+        "accuracy_at_0.5": 0.6171
+      },
+      "XGBoost (Optuna-tuned)": {
+        "roc_auc": 0.6565,
+        "log_loss": 0.6461,
+        "brier_score": 0.2276,
+        "accuracy_at_0.5": 0.6215
+      },
+      "LightGBM": {
+        "roc_auc": 0.6528,
+        "log_loss": 0.6478,
+        "brier_score": 0.2283,
         "accuracy_at_0.5": 0.6166
       },
-      "XGBoost (varsayılan)": {
-        "roc_auc": 0.6491,
-        "log_loss": 0.6508,
-        "brier_score": 0.2296,
-        "accuracy_at_0.5": 0.6149
-      },
-      "XGBoost (Optuna-tuned)": {
-        "roc_auc": 0.6475,
-        "log_loss": 0.6525,
-        "brier_score": 0.2303,
-        "accuracy_at_0.5": 0.6187
-      },
-      "LightGBM": {
-        "roc_auc": 0.6479,
-        "log_loss": 0.6515,
-        "brier_score": 0.2299,
-        "accuracy_at_0.5": 0.6182
-      },
       "CatBoost": {
-        "roc_auc": 0.6489,
-        "log_loss": 0.6507,
-        "brier_score": 0.2296,
-        "accuracy_at_0.5": 0.6187
+        "roc_auc": 0.6546,
+        "log_loss": 0.6477,
+        "brier_score": 0.2282,
+        "accuracy_at_0.5": 0.6264
       }
     },
-    "test": {
-      "Logistic Regression": {
-        "roc_auc": 0.647,
-        "log_loss": 0.6588,
-        "brier_score": 0.2331,
-        "accuracy_at_0.5": 0.5976
-      },
-      "XGBoost (varsayılan)": {
-        "roc_auc": 0.6382,
-        "log_loss": 0.6598,
-        "brier_score": 0.2339,
-        "accuracy_at_0.5": 0.601
-      },
-      "XGBoost (Optuna-tuned)": {
-        "roc_auc": 0.6425,
-        "log_loss": 0.6604,
-        "brier_score": 0.234,
-        "accuracy_at_0.5": 0.6019
-      },
-      "LightGBM": {
-        "roc_auc": 0.6396,
-        "log_loss": 0.6608,
-        "brier_score": 0.2343,
-        "accuracy_at_0.5": 0.599
-      },
-      "CatBoost": {
-        "roc_auc": 0.6396,
-        "log_loss": 0.6602,
-        "brier_score": 0.2341,
-        "accuracy_at_0.5": 0.6019
-      }
-    }
+    "test": null
   }
 }

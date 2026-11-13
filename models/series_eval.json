@@ -8,16 +8,16 @@
       "team1_win_rate": 0.6063,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6136,
-          "brier": 0.213,
-          "roc_auc": 0.6979,
-          "accuracy": 0.6667
+          "log_loss": 0.6055,
+          "brier": 0.2101,
+          "roc_auc": 0.7038,
+          "accuracy": 0.6698
         },
         "equal_map_weights": {
-          "log_loss": 0.6134,
-          "brier": 0.213,
-          "roc_auc": 0.6972,
-          "accuracy": 0.6683
+          "log_loss": 0.6054,
+          "brier": 0.21,
+          "roc_auc": 0.7048,
+          "accuracy": 0.6651
         },
         "elo_only": {
           "log_loss": 0.6232,
@@ -28,18 +28,18 @@
       },
       "log_loss_diff_vs_model": {
         "equal_map_weights": {
-          "mean": -0.0002,
+          "mean": -0.0,
           "ci95": [
-            -0.0019,
-            0.0015
+            -0.0022,
+            0.0021
           ],
           "note": "pozitif = model daha iyi"
         },
         "elo_only": {
-          "mean": 0.0097,
+          "mean": 0.0177,
           "ci95": [
-            -0.0024,
-            0.021
+            0.0007,
+            0.034
           ],
           "note": "pozitif = model daha iyi"
         }
@@ -48,73 +48,73 @@
         "n": 498,
         "metrics": {
           "veto_x_map_model": {
-            "log_loss": 0.612,
-            "brier": 0.2125,
-            "roc_auc": 0.6994,
-            "accuracy": 0.6667
+            "log_loss": 0.5986,
+            "brier": 0.2068,
+            "roc_auc": 0.7164,
+            "accuracy": 0.6807
           },
           "oracle_known_maps": {
-            "log_loss": 0.6141,
-            "brier": 0.2134,
-            "roc_auc": 0.6967,
-            "accuracy": 0.6526
+            "log_loss": 0.6011,
+            "brier": 0.208,
+            "roc_auc": 0.7135,
+            "accuracy": 0.6807
           },
           "equal_map_weights": {
-            "log_loss": 0.6121,
-            "brier": 0.2125,
-            "roc_auc": 0.6987,
-            "accuracy": 0.6707
+            "log_loss": 0.5989,
+            "brier": 0.2069,
+            "roc_auc": 0.717,
+            "accuracy": 0.6747
           }
         },
-        "median_abs_shift_pp": 0.7,
-        "favorite_flips_pct": 2.21
+        "median_abs_shift_pp": 0.92,
+        "favorite_flips_pct": 3.21
       },
       "score_log_loss": {
-        "veto_x_map_model": 1.2763,
-        "equal_map_weights": 1.2761
+        "veto_x_map_model": 1.2671,
+        "equal_map_weights": 1.2668
       },
       "score_predicted_vs_observed": {
         "0-2": {
-          "predicted": 0.215,
+          "predicted": 0.2142,
           "observed": 0.2143
         },
         "1-2": {
-          "predicted": 0.2078,
+          "predicted": 0.2069,
           "observed": 0.1794
         },
         "2-0": {
-          "predicted": 0.3263,
+          "predicted": 0.3285,
           "observed": 0.3651
         },
         "2-1": {
-          "predicted": 0.2509,
+          "predicted": 0.2504,
           "observed": 0.2413
         }
       },
       "calibration": [
         {
-          "mean_pred": 0.31,
-          "observed": 0.389,
+          "mean_pred": 0.305,
+          "observed": 0.357,
           "n": 126
         },
         {
-          "mean_pred": 0.466,
-          "observed": 0.452,
+          "mean_pred": 0.469,
+          "observed": 0.516,
           "n": 126
         },
         {
-          "mean_pred": 0.585,
+          "mean_pred": 0.587,
           "observed": 0.627,
           "n": 126
         },
         {
-          "mean_pred": 0.692,
-          "observed": 0.738,
+          "mean_pred": 0.693,
+          "observed": 0.667,
           "n": 126
         },
         {
-          "mean_pred": 0.833,
-          "observed": 0.825,
+          "mean_pred": 0.84,
+          "observed": 0.865,
           "n": 126
         }
       ]
@@ -124,16 +124,16 @@
       "team1_win_rate": 0.5657,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6039,
-          "brier": 0.2075,
-          "roc_auc": 0.7255,
-          "accuracy": 0.7576
+          "log_loss": 0.5847,
+          "brier": 0.1993,
+          "roc_auc": 0.7583,
+          "accuracy": 0.7172
         },
         "equal_map_weights": {
-          "log_loss": 0.6045,
-          "brier": 0.2079,
-          "roc_auc": 0.7284,
-          "accuracy": 0.7374
+          "log_loss": 0.5853,
+          "brier": 0.1997,
+          "roc_auc": 0.76,
+          "accuracy": 0.7172
         },
         "elo_only": {
           "log_loss": 0.6334,
@@ -144,239 +144,52 @@
       },
       "log_loss_diff_vs_model": {
         "equal_map_weights": {
-          "mean": 0.0006,
+          "mean": 0.0007,
           "ci95": [
-            -0.0031,
-            0.0041
+            -0.0041,
+            0.005
           ],
           "note": "pozitif = model daha iyi"
         },
         "elo_only": {
-          "mean": 0.0295,
+          "mean": 0.0487,
           "ci95": [
-            0.004,
-            0.0557
+            0.0158,
+            0.0811
           ],
           "note": "pozitif = model daha iyi"
         }
       },
       "calibration": [
         {
-          "mean_pred": 0.322,
+          "mean_pred": 0.307,
           "observed": 0.2,
           "n": 20
         },
         {
-          "mean_pred": 0.475,
+          "mean_pred": 0.479,
           "observed": 0.45,
           "n": 20
         },
         {
           "mean_pred": 0.583,
-          "observed": 0.789,
+          "observed": 0.632,
           "n": 19
         },
         {
-          "mean_pred": 0.647,
-          "observed": 0.65,
+          "mean_pred": 0.677,
+          "observed": 0.75,
           "n": 20
         },
         {
-          "mean_pred": 0.739,
-          "observed": 0.75,
+          "mean_pred": 0.77,
+          "observed": 0.8,
           "n": 20
         }
       ]
     }
   },
-  "test": {
-    "from": "2026-05-28 20:00:00",
-    "to": "2026-11-04 13:20:00",
-    "win_model": "Logistic Regression",
-    "bo3": {
-      "n": 851,
-      "team1_win_rate": 0.5323,
-      "metrics": {
-        "veto_x_map_model": {
-          "log_loss": 0.6363,
-          "brier": 0.2219,
-          "roc_auc": 0.6937,
-          "accuracy": 0.6251
-        },
-        "equal_map_weights": {
-          "log_loss": 0.6343,
-          "brier": 0.2213,
-          "roc_auc": 0.6947,
-          "accuracy": 0.6275
-        },
-        "elo_only": {
-          "log_loss": 0.6571,
-          "brier": 0.2319,
-          "roc_auc": 0.6528,
-          "accuracy": 0.6122
-        }
-      },
-      "log_loss_diff_vs_model": {
-        "equal_map_weights": {
-          "mean": -0.002,
-          "ci95": [
-            -0.0039,
-            -0.0003
-          ],
-          "note": "pozitif = model daha iyi"
-        },
-        "elo_only": {
-          "mean": 0.0208,
-          "ci95": [
-            0.0093,
-            0.0319
-          ],
-          "note": "pozitif = model daha iyi"
-        }
-      },
-      "oracle_subset": {
-        "n": 619,
-        "metrics": {
-          "veto_x_map_model": {
-            "log_loss": 0.631,
-            "brier": 0.2194,
-            "roc_auc": 0.7006,
-            "accuracy": 0.6284
-          },
-          "oracle_known_maps": {
-            "log_loss": 0.6316,
-            "brier": 0.2196,
-            "roc_auc": 0.701,
-            "accuracy": 0.6349
-          },
-          "equal_map_weights": {
-            "log_loss": 0.6284,
-            "brier": 0.2186,
-            "roc_auc": 0.7028,
-            "accuracy": 0.6349
-          }
-        },
-        "median_abs_shift_pp": 0.73,
-        "favorite_flips_pct": 2.26
-      },
-      "score_log_loss": {
-        "veto_x_map_model": 1.3067,
-        "equal_map_weights": 1.3049
-      },
-      "score_predicted_vs_observed": {
-        "0-2": {
-          "predicted": 0.2313,
-          "observed": 0.2562
-        },
-        "1-2": {
-          "predicted": 0.2174,
-          "observed": 0.2115
-        },
-        "2-0": {
-          "predicted": 0.3049,
-          "observed": 0.3196
-        },
-        "2-1": {
-          "predicted": 0.2464,
-          "observed": 0.2127
-        }
-      },
-      "calibration": [
-        {
-          "mean_pred": 0.289,
-          "observed": 0.324,
-          "n": 170
-        },
-        {
-          "mean_pred": 0.447,
-          "observed": 0.447,
-          "n": 170
-        },
-        {
-          "mean_pred": 0.552,
-          "observed": 0.429,
-          "n": 170
-        },
-        {
-          "mean_pred": 0.658,
-          "observed": 0.688,
-          "n": 170
-        },
-        {
-          "mean_pred": 0.81,
-          "observed": 0.772,
-          "n": 171
-        }
-      ]
-    },
-    "bo1": {
-      "n": 127,
-      "team1_win_rate": 0.6378,
-      "metrics": {
-        "veto_x_map_model": {
-          "log_loss": 0.6174,
-          "brier": 0.2136,
-          "roc_auc": 0.6857,
-          "accuracy": 0.6693
-        },
-        "equal_map_weights": {
-          "log_loss": 0.6174,
-          "brier": 0.2135,
-          "roc_auc": 0.6884,
-          "accuracy": 0.6772
-        },
-        "elo_only": {
-          "log_loss": 0.6302,
-          "brier": 0.2192,
-          "roc_auc": 0.6777,
-          "accuracy": 0.6614
-        }
-      },
-      "log_loss_diff_vs_model": {
-        "equal_map_weights": {
-          "mean": -0.0,
-          "ci95": [
-            -0.0046,
-            0.004
-          ],
-          "note": "pozitif = model daha iyi"
-        },
-        "elo_only": {
-          "mean": 0.0128,
-          "ci95": [
-            -0.0173,
-            0.0426
-          ],
-          "note": "pozitif = model daha iyi"
-        }
-      },
-      "calibration": [
-        {
-          "mean_pred": 0.37,
-          "observed": 0.423,
-          "n": 26
-        },
-        {
-          "mean_pred": 0.499,
-          "observed": 0.56,
-          "n": 25
-        },
-        {
-          "mean_pred": 0.577,
-          "observed": 0.6,
-          "n": 25
-        },
-        {
-          "mean_pred": 0.647,
-          "observed": 0.76,
-          "n": 25
-        },
-        {
-          "mean_pred": 0.74,
-          "observed": 0.846,
-          "n": 26
-        }
-      ]
-    }
-  }
+  "test": null,
+  "test_evaluation": "atlandı (--skip-test)",
+  "model_version": "pg-28"
 }

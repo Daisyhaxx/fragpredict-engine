@@ -3,18 +3,19 @@ src/map_context.py
 -------------------
 Bir maç anında, iki takımın havuzdaki HER haritadaki durumu -- oynanmış olsun olmasın.
 
-Kazanma modelinin harita feature'ları (map_elo, map_win_rate, map_experience) pipeline.py'de
-sadece OYNANAN haritalar için üretiliyor. Harita tahmini (src/veto.py) ve seri tahmini ise
+Kazanma modelinin harita feature'ları (map_elo, map_experience; Faz 3'ten önce map_win_rate de)
+pipeline.py'de sadece OYNANAN haritalar için üretiliyor. map_win_rate veto modelinin girdisi
+olarak burada hesaplanmaya devam ediyor. Harita tahmini (src/veto.py) ve seri tahmini ise
 havuzdaki 7 haritanın hepsi için aynı bilgiye ihtiyaç duyuyor: "bu maçtan önce A takımının
 Nuke'taki Elo'su neydi?". Bu modül o soruyu herhangi bir (takım, harita, zaman) için cevaplar.
 
 SIZINTI KURALI: T anındaki bir sorgu, yalnızca datetime < T olan haritaları görür. Aynı
 maçın haritaları aynı datetime'ı taşıdığı için maçın kendi sonucu asla dahil olmaz.
 
-TUTARLILIK: map_elo / map_win_rate / map_experience, pipeline.py'deki fonksiyonların
-(build_team_map_match_agg, add_map_advantage, add_map_elo) çıktısından türetilir. Oynanan
-bir harita için buradaki değer, features_engineered.parquet'teki değerle aynıdır (bkz.
-check_consistency). Canlı tahmin de aynı sınıfı kullanır (kazanma modelinin harita feature'ları
+TUTARLILIK: map_elo / map_experience pipeline.py'deki fonksiyonların (build_team_map_match_agg,
+add_map_advantage, add_map_elo) çıktısından türetilir; map_win_rate aynı satırlardan (galibiyet /
+oynanan). Oynanan bir harita için buradaki değer, features_engineered.parquet'teki değerle aynıdır
+(bkz. check_consistency). Canlı tahmin de aynı sınıfı kullanır (kazanma modelinin harita feature'ları
 team_map_state ile, veto feature'ları build ile): sorgu zamanı maç zamanı, verilmezse verideki
 son maçtan hemen sonrası.
 
@@ -238,15 +239,17 @@ class MapContext:
 
 def check_consistency(ctx: MapContext, features: pd.DataFrame, n: int = 3000, seed: int = 0) -> float:
     """Oynanan haritalarda MapContext ile features_engineered.parquet'in harita feature'ları
-    aynı mı? En büyük mutlak farkı döner (0'a yakın olmalı)."""
+    aynı mı? En büyük mutlak farkı döner (0'a yakın olmalı). map_win_rate Faz 3'ten beri
+    parquet'te yok (yalnız veto modelinin girdisi); tabloda olan kolonlar karşılaştırılır."""
     sample = features.sample(min(n, len(features)), random_state=seed)
     q = sample[["match_id", "datetime", "team1", "team2", "map_name"]].copy()
     q["query_id"] = np.arange(len(q))
     q["map_pool"] = q["map_name"].map(lambda m: [m])
     out = ctx.build(q).set_index("query_id").sort_index()
     worst = 0.0
+    cols = [c for c in ("map_elo", "map_win_rate", "map_experience") if f"team1_{c}" in features.columns]
     for side in ("team1", "team2"):
-        for c in ("map_elo", "map_win_rate", "map_experience"):
+        for c in cols:
             diff = np.abs(out[f"{side}_{c}"].to_numpy() - sample[f"{side}_{c}"].to_numpy())
             logger.info("%s_%s: en büyük fark %.6f", side, c, diff.max())
             worst = max(worst, float(diff.max()))

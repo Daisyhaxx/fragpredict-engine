@@ -45,6 +45,9 @@ VERİ SETİ HAKKINDA KRİTİK NOTLAR (EDA sırasında keşfedildi):
                                                  oynanma sırası, decider, o tarihteki harita
                                                  havuzu ve veri bütünlüğü durumu. Veto
                                                  (harita tahmin) modeli için.
+    - data/processed/match_lineups.parquet   -> maç başına kadro (bir satır = bir maçta bir
+                                                 takım): oyuncu id'leri. Oyuncu bazlı güç puanı
+                                                 (src/player_rating.py) için.
 
 Kullanım:
     python -m src.eda_cleaning --raw-dir data/raw --output-dir data/processed
@@ -58,6 +61,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 logging.basicConfig(
@@ -229,6 +233,70 @@ def build_match_summary_table(games: pd.DataFrame) -> pd.DataFrame:
 
 
 # --------------------------------------------------------------------------- #
+# Maç başına kadro -- oyuncu bazlı güç puanı için
+# --------------------------------------------------------------------------- #
+SIDES = ("team1", "team2")
+PLAYER_ID_COLS = {s: [f"{s}_player{p}_id" for p in range(1, 6)] for s in SIDES}
+
+
+def _lineup_ids(rows) -> list[tuple]:
+    """Satır başına bilinen oyuncu id'leri: sıralı, tekrarsız (eksik id atlanır)."""
+    return [tuple(sorted({int(x) for x in r if pd.notna(x)})) for r in rows]
+
+
+def _side_lineups(df: pd.DataFrame) -> pd.DataFrame:
+    """Her satırın iki tarafı için (match_id, team, players, n)."""
+    out = []
+    for s in SIDES:
+        sub = df[["match_id", s] + PLAYER_ID_COLS[s]]
+        out.append(pd.DataFrame({"match_id": sub["match_id"].to_numpy(), "team": sub[s].to_numpy(),
+                                 "players": _lineup_ids(sub[PLAYER_ID_COLS[s]].to_numpy())}))
+    out = pd.concat(out, ignore_index=True)
+    out["n"] = out["players"].map(len)
+    return out
+
+
+def build_match_lineups(games: pd.DataFrame, map_df: pd.DataFrame, match_df: pd.DataFrame) -> pd.DataFrame:
+    """Maç özetindeki her (match_id, takım adı) için sahaya çıkan kadro.
+
+    Kaynak sırası:
+        1. maps_clean'de maçın İLK harita satırı (en küçük game_id). Kadro haritalar arasında
+           değişmiyor; ilk harita, serinin sonraki haritaları eksik olsa da aynı kalır.
+        2. Harita satırı yoksa (ya da ilk satırda hiç id yoksa) ham verinin is_total satırı:
+           o maçta o takım için en çok id'si olan satır (eşitlikte dosyadaki ilk satır).
+           Haritası olmayan maçların ~%75'inde kadro burada duruyor.
+    Anahtar takım ADI (team_id güvenilmez, bkz. not 4); taraf değil -- takımlar yer
+    değiştirse de kadro aynı. Kadro maç öncesi bilinen bilgidir; maçın sonucu ya da
+    istatistikleri okunmaz.
+
+    Kolonlar: match_id, team, players (sıralı id listesi; bilinmiyorsa boş), n_known,
+    source ('map' | 'raw' | 'none').
+    """
+    logger.info("--- Maç kadroları (match_lineups) inşa ediliyor ---")
+    first = map_df.sort_values(["match_id", "game_id"]).drop_duplicates("match_id", keep="first")
+    from_maps = _side_lineups(first).rename(columns={"players": "p_map", "n": "n_map"})
+
+    totals = _side_lineups(games[games["is_total"] == True])  # noqa: E712
+    totals = (totals.sort_values(["match_id", "team", "n"], ascending=[True, True, False], kind="mergesort")
+              .drop_duplicates(["match_id", "team"], keep="first")
+              .rename(columns={"players": "p_raw", "n": "n_raw"}))
+
+    base = pd.concat([match_df[["match_id", s]].rename(columns={s: "team"}) for s in SIDES], ignore_index=True)
+    base = base.merge(from_maps, on=["match_id", "team"], how="left").merge(totals, on=["match_id", "team"], how="left")
+    has_map = (base["n_map"].fillna(0) > 0).to_numpy()
+    has_raw = (base["n_raw"].fillna(0) > 0).to_numpy()
+    base["players"] = [list(pm) if hm else (list(pr) if hr else [])
+                       for pm, pr, hm, hr in zip(base["p_map"], base["p_raw"], has_map, has_raw)]
+    base["source"] = np.where(has_map, "map", np.where(has_raw, "raw", "none"))
+    base["n_known"] = base["players"].map(len)
+    out = base[["match_id", "team", "players", "n_known", "source"]]
+
+    logger.info("Kadro kaynağı:\n%s", out["source"].value_counts().to_string())
+    logger.info("En az 4 oyuncusu bilinen taraf: %.1f%%", 100 * (out["n_known"] >= 4).mean())
+    return out
+
+
+# --------------------------------------------------------------------------- #
 # Harita seçimi (veto) tablosu -- harita tahmin modeli için
 # --------------------------------------------------------------------------- #
 def reconstruct_map_pool_runs(map_df: pd.DataFrame, gap_days: int) -> pd.DataFrame:
@@ -377,13 +445,15 @@ def build_match_veto_table(games: pd.DataFrame, map_df: pd.DataFrame, match_df: 
 # --------------------------------------------------------------------------- #
 # Kaydetme
 # --------------------------------------------------------------------------- #
-def save_outputs(map_df: pd.DataFrame, match_df: pd.DataFrame, veto_df: pd.DataFrame, output_dir: Path) -> None:
+def save_outputs(map_df: pd.DataFrame, match_df: pd.DataFrame, veto_df: pd.DataFrame,
+                 lineup_df: pd.DataFrame, output_dir: Path) -> None:
     output_dir.mkdir(parents=True, exist_ok=True)
 
     paths = {
         "maps_clean.parquet": map_df,
         "matches_summary.parquet": match_df,
         "match_veto.parquet": veto_df,
+        "match_lineups.parquet": lineup_df,
     }
     for fname, df in paths.items():
         path = output_dir / fname
@@ -394,16 +464,17 @@ def save_outputs(map_df: pd.DataFrame, match_df: pd.DataFrame, veto_df: pd.DataF
 # --------------------------------------------------------------------------- #
 # Ana pipeline
 # --------------------------------------------------------------------------- #
-def run(cfg: CleaningConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
+def run(cfg: CleaningConfig) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     data = load_all_sources(cfg)
     games = attach_tier_label(data["games"], cfg, data)
 
     map_df = build_map_level_table(games, cfg)
     match_df = build_match_summary_table(games)
     veto_df = build_match_veto_table(games, map_df, match_df, cfg)
+    lineup_df = build_match_lineups(games, map_df, match_df)
 
-    save_outputs(map_df, match_df, veto_df, cfg.output_dir)
-    return map_df, match_df, veto_df
+    save_outputs(map_df, match_df, veto_df, lineup_df, cfg.output_dir)
+    return map_df, match_df, veto_df, lineup_df
 
 
 def parse_args() -> argparse.Namespace:
