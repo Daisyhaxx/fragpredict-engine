@@ -466,4 +466,8 @@ licensed CC BY-SA 4.0 as well.
 
 ## License
 
-This project is for educational/portfolio purposes.
+The code is released under the [MIT License](LICENSE).
+
+The data is licensed separately: the Kaggle CSVs under `data/raw/` and the processed
+files derived from them under `data/processed/` are CC BY-SA 4.0 (see
+[Data source](#data-source)), not MIT.

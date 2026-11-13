@@ -476,4 +476,8 @@ paylaş" şartı gereği bu dosyalar da CC BY-SA 4.0 ile paylaşılıyor.
 
 ## Lisans
 
-Bu proje eğitim/portföy amaçlıdır.
+Kod [MIT Lisansı](LICENSE) ile yayımlanıyor.
+
+Verinin lisansı ayrıdır: `data/raw/` altındaki Kaggle CSV'leri ve onlardan türetilen
+`data/processed/` dosyaları MIT değil, CC BY-SA 4.0 lisanslıdır
+(bkz. [Veri Kaynağı](#veri-kaynağı)).

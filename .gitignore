@@ -10,10 +10,6 @@ venv/
 # PyCharm
 .idea/
 
-# Veri -- büyük ve script'lerle yeniden üretilebilir (eda_cleaning.py / pipeline.py)
-data/raw/
-data/processed/
-
 # Jupyter
 .ipynb_checkpoints/
 
