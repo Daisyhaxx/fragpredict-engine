@@ -6,7 +6,7 @@ build the thing the way a real ML system would be put together — separate stag
 cleaning the data, engineering features, training a model, and serving predictions
 through an API, instead of one long script.
 
-**Live demo:** [fragpredict.duckdns.org](https://fragpredict.duckdns.org): pick two teams and a
+**Live demo:** [fragpredict.org](https://fragpredict.org): pick two teams and a
 format (Bo1/Bo3/Bo5) to see the likely maps, each map's win probability and the series
 odds. You can also swap in maps of your own choice.
 
@@ -277,7 +277,7 @@ model and the three parquet files the predictor reads (`maps_clean`, `matches_su
 
 ### Live demo (VPS)
 
-The [live demo](https://fragpredict.duckdns.org) runs on a small VPS (2 vCPU, 4 GB RAM)
+The [live demo](https://fragpredict.org) runs on a small VPS (2 vCPU, 4 GB RAM)
 as a Docker Compose service. The container publishes no ports. A Caddy reverse proxy on
 the same Docker network forwards the domain to it and gets the HTTPS certificate from
 Let's Encrypt automatically.
@@ -300,7 +300,7 @@ networks:
 
 ```
 # Caddyfile
-fragpredict.duckdns.org {
+fragpredict.org {
 	reverse_proxy fragpredict:7860
 }
 ```

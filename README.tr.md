@@ -6,7 +6,7 @@ sisteminin nasıl kurulacağını denemek için başladı — tek uzun bir scrip
 veri temizliği, feature engineering, model eğitimi ve API üzerinden tahmin
 sunumu için ayrı ayrı aşamalar.
 
-**Canlı demo:** [fragpredict.duckdns.org](https://fragpredict.duckdns.org): iki takım ve bir
+**Canlı demo:** [fragpredict.org](https://fragpredict.org): iki takım ve bir
 format (Bo1/Bo3/Bo5) seç; muhtemel haritaları, her haritanın galibiyet olasılığını ve seri
 olasılığını gör. Haritaları kendin de seçebilirsin.
 
@@ -283,7 +283,7 @@ sürer.
 
 ### Canlı Demo (VPS)
 
-[Canlı demo](https://fragpredict.duckdns.org) küçük bir VPS'te (2 vCPU, 4 GB RAM) Docker
+[Canlı demo](https://fragpredict.org) küçük bir VPS'te (2 vCPU, 4 GB RAM) Docker
 Compose servisi olarak çalışıyor. Container dışarıya hiç port açmıyor. Aynı Docker
 ağındaki bir Caddy reverse proxy alan adını container'a yönlendiriyor ve HTTPS
 sertifikasını Let's Encrypt'ten otomatik alıyor.
@@ -306,7 +306,7 @@ networks:
 
 ```
 # Caddyfile
-fragpredict.duckdns.org {
+fragpredict.org {
 	reverse_proxy fragpredict:7860
 }
 ```

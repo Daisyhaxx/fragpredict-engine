@@ -43,7 +43,7 @@ from pathlib import Path
 from typing import Literal, Optional
 
 from dotenv import load_dotenv
-from fastapi import FastAPI, HTTPException
+from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from pydantic import BaseModel, Field
@@ -387,6 +387,18 @@ def _log_series_to_supabase(result: dict) -> bool:
 def web_ui():
     """Test edenler için tek sayfalık arayüz (web/index.html) -- aşağıdaki API'yi kullanır."""
     return FileResponse(WEB_DIR / "index.html")
+
+
+_ICONS = {"favicon.ico": "image/x-icon", "favicon.svg": "image/svg+xml", "apple-touch-icon.png": "image/png"}
+
+
+@app.get("/favicon.ico", include_in_schema=False)
+@app.get("/favicon.svg", include_in_schema=False)
+@app.get("/apple-touch-icon.png", include_in_schema=False)
+def site_icon(request: Request):
+    """Site ikonu (web/ altında; kaynağı FragPredict logosu)."""
+    name = request.url.path.lstrip("/")
+    return FileResponse(WEB_DIR / name, media_type=_ICONS[name], headers={"Cache-Control": "public, max-age=86400"})
 
 
 @app.get("/docs", include_in_schema=False)
