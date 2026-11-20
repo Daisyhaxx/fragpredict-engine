@@ -1,9 +1,9 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>FragPredict — CS2 harita tahmini</title>
+<title>FragPredict — CS2 match predictions</title>
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -26,7 +26,14 @@
     font: 16px/1.5 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   }
   main { max-width: 720px; margin: 0 auto; padding: 40px 20px 60px; }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   header h1 { margin: 0; font-size: 2rem; letter-spacing: -0.02em; }
+  .lang { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .lang button { border: 0; border-radius: 0; background: var(--bg); color: var(--muted); padding: 5px 10px;
+                 font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; }
+  .lang button + button { border-left: 1px solid var(--line); }
+  .lang button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+  .lang button:hover { color: var(--text); }
   header h1 span { color: var(--t1); }
   header p { margin: 6px 0 28px; color: var(--muted); }
 
@@ -132,18 +139,24 @@
 <body>
 <main>
   <header>
-    <h1>Frag<span>Predict</span></h1>
-    <p>Profesyonel CS2 maçlarında hangi haritaların geleceğini ve her haritayı hangi takımın kazanacağını tahmin eden bir makine öğrenmesi modeli.</p>
+    <div class="head">
+      <h1>Frag<span>Predict</span></h1>
+      <div class="lang" role="group" aria-label="Language / Dil">
+        <button type="button" data-lang="en" lang="en">EN</button>
+        <button type="button" data-lang="tr" lang="tr">TR</button>
+      </div>
+    </div>
+    <p data-i18n="tagline"></p>
   </header>
 
   <form id="form" class="card" novalidate>
     <div class="teams">
-      <label>Takım 1
-        <input id="team1" list="team-list" autocomplete="off" placeholder="ör. Team Vitality" required>
+      <label><span data-i18n="team1"></span>
+        <input id="team1" list="team-list" autocomplete="off" data-i18n-ph="ph1" required>
       </label>
-      <button type="button" id="swap" title="Takımları yer değiştir" aria-label="Takımları yer değiştir">⇄</button>
-      <label>Takım 2
-        <input id="team2" list="team-list" autocomplete="off" placeholder="ör. Natus Vincere" required>
+      <button type="button" id="swap" data-i18n-title="swap">⇄</button>
+      <label><span data-i18n="team2"></span>
+        <input id="team2" list="team-list" autocomplete="off" data-i18n-ph="ph2" required>
       </label>
     </div>
     <fieldset class="row format">
@@ -154,19 +167,19 @@
         <label><input type="radio" name="bo" value="5"><span>Bo5</span></label>
       </div>
     </fieldset>
-    <button type="submit" id="submit" disabled>Yükleniyor…</button>
+    <button type="submit" id="submit" disabled></button>
     <p id="error" role="alert" hidden></p>
   </form>
 
   <section id="result" class="card" aria-live="polite" hidden>
     <div class="lineup-head">
       <h2 id="lineup-title"></h2>
-      <button type="button" id="reset" hidden>Model tahminini göster</button>
+      <button type="button" id="reset" data-i18n="reset" hidden></button>
     </div>
     <p id="lineup-prob"></p>
     <table>
       <thead>
-        <tr><th class="role"></th><th class="map">Harita</th><th class="num prob">Gelme</th><th class="legend"><span class="l1" id="leg1"></span> · <span class="l2" id="leg2"></span><span class="word"> kazanır</span></th></tr>
+        <tr><th class="role"></th><th class="map" data-i18n="th_map"></th><th class="num prob" data-i18n="th_prob"></th><th class="legend"><span class="l1" id="leg1"></span> · <span class="l2" id="leg2"></span><span class="word" data-i18n="wins"></span></th></tr>
       </thead>
       <tbody id="lineup-rows"></tbody>
     </table>
@@ -182,23 +195,106 @@
 
   <footer>
     <p id="model-info"></p>
-    <p>CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.</p>
-    <p>Veri: <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
-    <p><a href="docs">API dokümantasyonu</a> · <a href="https://github.com/Daisyhaxx/fragpredict-engine" target="_blank" rel="noopener">GitHub</a></p>
+    <p data-i18n="disclaimer"></p>
+    <p><span data-i18n="data"></span> <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
+    <p><a href="track-record" data-i18n="track"></a> · <a href="docs" data-i18n="api_docs"></a> · <a href="https://github.com/Daisyhaxx/fragpredict-engine" target="_blank" rel="noopener">GitHub</a></p>
   </footer>
 </main>
 <datalist id="team-list"></datalist>
 
 <script>
   const $ = (id) => document.getElementById(id);
-  const pct = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 1 });
-  const pct0 = new Intl.NumberFormat("tr-TR", { style: "percent", maximumFractionDigits: 0 });
-  const num = new Intl.NumberFormat("tr-TR", { maximumFractionDigits: 3 });
+
+  // ---- Dil: kayıtlı tercih (fp_lang, track record sayfasıyla ortak) > tarayıcı dili; Türkçe değilse İngilizce
+  const I18N = {
+    en: {
+      title: "FragPredict — CS2 match predictions",
+      tagline: "A machine learning model that predicts which maps will be played in professional CS2 matches and which team will win each map.",
+      team1: "Team 1", team2: "Team 2", ph1: "e.g. Team Vitality", ph2: "e.g. Natus Vincere", swap: "Swap teams",
+      loading: "Loading…", predict: "Predict", computing: "Calculating…", failed: "Failed to load",
+      reset: "Show model prediction", th_map: "Map", th_prob: "Played", wins: " wins",
+      disclaimer: "CS2 is a high-variance game; predictions are probabilities, not certainties.",
+      data: "Data:", track: "Track record", api_docs: "API docs",
+      model_info: "Data: {from} – {to} · Per-map accuracy on unseen matches {acc}, ROC-AUC {auc}.",
+      load_error: "Couldn't load data: {msg}. Reloading the page may help.",
+      err_503: "The model is still loading; try again in a moment.", err_500: "Prediction failed (server error).",
+      err_400: "Invalid request.", err_status: "Server error ({s})",
+      role_map: "Map", role_pick: "Map {n}", decider: "Decider", select_aria: "{role} map",
+      title_model: "Model's prediction: maps to be played", title_manual: "Manually selected maps",
+      what1: "Chance this map is left", whatN: "Chance these {count} maps are played together",
+      count: { 3: "three", 5: "five" }, random: " (random pick: {p})",
+      hint1: "Played: the chance the map is left after the bans. You can change the map from the list.",
+      hintN: "Played: the chance the map comes out of the veto (picked or left as decider). Map order isn't predicted. " +
+        "You can change maps from the list. Win chances are pre-series predictions; if the series goes to the " +
+        "decider (1-1 in a Bo3), the decider's chances move a little toward 50%.",
+      series1: "On this map", seriesN: "Series, if these maps are played",
+      err_both: "Pick both teams.", err_unknown: "Not in the list: {t}. Pick teams from the list.",
+      err_same: "A team can't play itself.", locale: "en-US",
+    },
+    tr: {
+      title: "FragPredict — CS2 harita tahmini",
+      tagline: "Profesyonel CS2 maçlarında hangi haritaların geleceğini ve her haritayı hangi takımın kazanacağını tahmin eden bir makine öğrenmesi modeli.",
+      team1: "Takım 1", team2: "Takım 2", ph1: "ör. Team Vitality", ph2: "ör. Natus Vincere", swap: "Takımları yer değiştir",
+      loading: "Yükleniyor…", predict: "Tahmin et", computing: "Hesaplanıyor…", failed: "Yüklenemedi",
+      reset: "Model tahminini göster", th_map: "Harita", th_prob: "Gelme", wins: " kazanır",
+      disclaimer: "CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.",
+      data: "Veri:", track: "Track record", api_docs: "API dokümantasyonu",
+      model_info: "Veri: {from} – {to} · Görülmemiş maçlarda harita başına doğruluk {acc}, ROC-AUC {auc}.",
+      load_error: "Veriler yüklenemedi: {msg}. Sayfa yenilenerek tekrar denenebilir.",
+      err_status: "Sunucu hatası ({s})",
+      role_map: "Harita", role_pick: "{n}. harita", decider: "Decider", select_aria: "{role} harita",
+      title_model: "Modelin tahmini: gelecek haritalar", title_manual: "Elle seçilen haritalar",
+      what1: "Bu haritanın kalma olasılığı", whatN: "Bu {count} haritanın birlikte gelme olasılığı",
+      count: { 3: "üç", 5: "beş" }, random: " (rastgele seçimde {p})",
+      hint1: "Gelme: haritanın banlardan sonra kalma olasılığı. Harita listeden değiştirilebilir.",
+      hintN: "Gelme: haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı. Harita sırası tahmin edilmez. " +
+        "Haritalar listeden değiştirilebilir. Kazanma olasılıkları seri başlamadan önceki tahmindir; seri " +
+        "decider'a kalırsa (Bo3'te 1-1) decider'da olasılık %50'ye biraz yaklaşır.",
+      series1: "Bu haritada", seriesN: "Bu haritalar oynanırsa seri",
+      err_both: "İki takım da seçilmeli.", err_unknown: "Listede olmayan takım: {t}. Takımlar listeden seçilmeli.",
+      err_same: "Aynı takım iki kez seçilemez.", locale: "tr-TR",
+    },
+  };
+  function detectLang() {
+    try { const s = localStorage.getItem("fp_lang"); if (s === "en" || s === "tr") return s; } catch {}
+    const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+    return String(langs[0]).toLowerCase().startsWith("tr") ? "tr" : "en";
+  }
+  let LANG = detectLang();
+  const t = (key, vars = {}) => String(I18N[LANG][key] ?? I18N.en[key]).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  let pct, pct0, num;
   const fmtDate = (iso) =>
-    new Date(iso).toLocaleDateString("tr-TR", { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
+    new Date(iso).toLocaleDateString(t("locale"), { day: "numeric", month: "long", year: "numeric", timeZone: "UTC" });
 
   const POOL_SIZE = 7;
-  const COUNT_WORDS = { 3: "üç", 5: "beş" };
+  let modelInfo = null;
+  let submitState = "loading";   // loading | ready | busy | failed
+
+  function applyLang() {
+    const loc = t("locale");
+    pct = new Intl.NumberFormat(loc, { style: "percent", maximumFractionDigits: 1 });
+    pct0 = new Intl.NumberFormat(loc, { style: "percent", maximumFractionDigits: 0 });
+    num = new Intl.NumberFormat(loc, { maximumFractionDigits: 3 });
+    document.documentElement.lang = LANG;
+    document.title = t("title");
+    for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll("[data-i18n-ph]")) el.placeholder = t(el.dataset.i18nPh);
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      el.title = t(el.dataset.i18nTitle);
+      el.setAttribute("aria-label", t(el.dataset.i18nTitle));
+    }
+    for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
+    $("submit").textContent = t({ loading: "loading", ready: "predict", busy: "computing", failed: "failed" }[submitState]);
+    if (modelInfo) renderModelInfo();
+    if (current.result && !$("result").hidden) render(current.result);
+  }
+  for (const b of document.querySelectorAll(".lang button")) {
+    b.addEventListener("click", () => {
+      LANG = b.dataset.lang;
+      try { localStorage.setItem("fp_lang", LANG); } catch {}
+      applyLang();
+    });
+  }
   let knownTeams = new Set();
   let activeMaps = [];
   // Son başarılı isteğin takımları/formatı: elle harita değişikliği bunlarla gönderilir
@@ -211,7 +307,9 @@
     if (!res.ok) {
       // FastAPI: 400/500 -> detail string, 422 -> detail listesi
       const detail = Array.isArray(body.detail) ? body.detail.map((d) => d.msg).join(", ") : body.detail;
-      throw new Error(detail || `Sunucu hatası (${res.status})`);
+      // API mesajları Türkçe: İngilizce arayüzde duruma göre genel mesaj
+      const generic = LANG === "en" ? I18N.en[`err_${res.status}`] : null;
+      throw new Error(generic || detail || t("err_status", { s: res.status }));
     }
     return body;
   }
@@ -243,23 +341,32 @@
       }
       activeMaps = maps.maps;
 
-      const m = info.test_metrics;
-      // Doğruluk, modelin eğitimde görmediği dönemde ölçüldü (bkz. README "Results")
-      $("model-info").textContent =
-        `Veri: ${fmtDate(info.data_from)} – ${fmtDate(info.data_to)} · ` +
-        `Görülmemiş maçlarda harita başına doğruluk ${pct.format(m["accuracy_at_0.5"])}, ROC-AUC ${num.format(m.roc_auc)}.`;
+      modelInfo = info;
+      renderModelInfo();
 
       $("submit").disabled = false;
-      $("submit").textContent = "Tahmin et";
+      submitState = "ready";
+      $("submit").textContent = t("predict");
     } catch (err) {
-      $("submit").textContent = "Yüklenemedi";
-      showError(`Veriler yüklenemedi: ${err.message}. Sayfa yenilenerek tekrar denenebilir.`);
+      submitState = "failed";
+      $("submit").textContent = t("failed");
+      showError(t("load_error", { msg: err.message }));
     }
+  }
+
+  function renderModelInfo() {
+    // Doğruluk, modelin eğitimde görmediği dönemde ölçüldü (bkz. README "Results")
+    const m = modelInfo.test_metrics;
+    $("model-info").textContent = t("model_info", {
+      from: fmtDate(modelInfo.data_from), to: fmtDate(modelInfo.data_to),
+      acc: pct.format(m["accuracy_at_0.5"]), auc: num.format(m.roc_auc),
+    });
   }
 
   function setBusy(busy) {
     $("submit").disabled = busy;
-    $("submit").textContent = busy ? "Hesaplanıyor…" : "Tahmin et";
+    submitState = busy ? "busy" : "ready";
+    $("submit").textContent = t(busy ? "computing" : "predict");
     $("result").classList.toggle("busy", busy);
     for (const s of $("lineup-rows").querySelectorAll("select")) s.disabled = busy;
   }
@@ -286,8 +393,8 @@
   }
 
   function roleLabel(role, bestOf, index) {
-    if (bestOf === 1) return "Harita";
-    return role === "pick" ? `${index + 1}. harita` : "Decider";
+    if (bestOf === 1) return t("role_map");
+    return role === "pick" ? t("role_pick", { n: index + 1 }) : t("decider");
   }
 
   function miniBar(p1) {
@@ -310,17 +417,17 @@
 
   function render(r) {
     const n = r.lineup.length;
-    $("lineup-title").textContent = r.lineup_source === "model" ? "Modelin tahmini: gelecek haritalar" : "Elle seçilen haritalar";
+    $("lineup-title").textContent = t(r.lineup_source === "model" ? "title_model" : "title_manual");
     $("reset").hidden = r.lineup_source === "model";
 
-    const what = n === 1 ? "Bu haritanın kalma olasılığı" : `Bu ${COUNT_WORDS[n]} haritanın birlikte gelme olasılığı`;
+    const what = n === 1 ? t("what1") : t("whatN", { count: I18N[LANG].count[n] ?? n });
     const box = $("lineup-prob");
     box.textContent = "";
     if (r.lineup_probability !== null) {
       box.append(`${what}: `);
       const strong = document.createElement("strong");
       strong.textContent = pct.format(r.lineup_probability);
-      box.append(strong, ` (rastgele seçimde ${pct.format(1 / comb(POOL_SIZE, n))})`);
+      box.append(strong, t("random", { p: pct.format(1 / comb(POOL_SIZE, n)) }));
     }
 
     $("leg1").textContent = r.team1;
@@ -335,7 +442,7 @@
 
       const mapCell = document.createElement("td");
       const select = document.createElement("select");
-      select.setAttribute("aria-label", `${role.textContent} harita`);
+      select.setAttribute("aria-label", t("select_aria", { role: role.textContent }));
       for (const name of activeMaps) {
         const opt = document.createElement("option");
         opt.value = opt.textContent = name;
@@ -357,14 +464,10 @@
       tr.append(role, mapCell, prob, win);
       rows.appendChild(tr);
     });
-    $("lineup-hint").textContent = n === 1
-      ? "Gelme: haritanın banlardan sonra kalma olasılığı. Harita listeden değiştirilebilir."
-      : "Gelme: haritanın vetodan çıkma (seçilme ya da decider kalma) olasılığı. Harita sırası tahmin edilmez. " +
-        "Haritalar listeden değiştirilebilir. Kazanma olasılıkları seri başlamadan önceki tahmindir; seri " +
-        "decider'a kalırsa (Bo3'te 1-1) decider'da olasılık %50'ye biraz yaklaşır.";
+    $("lineup-hint").textContent = t(n === 1 ? "hint1" : "hintN");
 
     const s = r.series;
-    $("series-title").textContent = n === 1 ? "Bu haritada" : "Bu haritalar oynanırsa seri";
+    $("series-title").textContent = t(n === 1 ? "series1" : "seriesN");
     $("side1").querySelector(".name").textContent = r.team1;
     $("side2").querySelector(".name").textContent = r.team2;
     $("side1").querySelector(".pct").textContent = pct.format(s.team1_win_probability);
@@ -394,12 +497,13 @@
     const team1 = $("team1").value.trim();
     const team2 = $("team2").value.trim();
     const unknown = [team1, team2].filter((t) => !knownTeams.has(t));
-    if (!team1 || !team2) return showError("İki takım da seçilmeli.");
-    if (unknown.length) return showError(`Listede olmayan takım: ${unknown.join(", ")}. Takımlar listeden seçilmeli.`);
-    if (team1 === team2) return showError("Aynı takım iki kez seçilemez.");
+    if (!team1 || !team2) return showError(t("err_both"));
+    if (unknown.length) return showError(t("err_unknown", { t: unknown.join(", ") }));
+    if (team1 === team2) return showError(t("err_same"));
     requestSeries(team1, team2, selectedBestOf(), null);
   });
 
+  applyLang();
   init();
 </script>
 </body>

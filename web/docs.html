@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="tr">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -35,7 +35,14 @@
 
   .back { font-size: 0.9rem; color: var(--muted); text-decoration: none; }
   .back:hover { color: var(--text); }
+  .head { display: flex; justify-content: space-between; align-items: center; gap: 12px; }
   header h1 { margin: 10px 0 0; font-size: 2rem; letter-spacing: -0.02em; }
+  .lang { display: inline-flex; border: 1px solid var(--line); border-radius: 8px; overflow: hidden; }
+  .lang button { border: 0; border-radius: 0; background: var(--bg); color: var(--muted); padding: 5px 10px;
+                 font-size: 0.8rem; font-weight: 600; letter-spacing: 0.04em; }
+  .lang button + button { border-left: 1px solid var(--line); }
+  .lang button[aria-pressed="true"] { background: var(--line); color: var(--text); }
+  .lang button:hover { color: var(--text); }
   header h1 span { color: var(--t1); }
   header h1 small { font-size: 0.55em; font-weight: 600; color: var(--muted); letter-spacing: 0; margin-left: 4px; }
   header p { margin: 6px 0 28px; color: var(--muted); }
@@ -133,58 +140,141 @@
 <body>
 <main>
   <header>
-    <a class="back" href="./">← Tahmin sayfası</a>
+    <div class="head">
+      <a class="back" href="./" data-i18n="back"></a>
+      <div class="lang" role="group" aria-label="Language / Dil">
+        <button type="button" data-lang="en" lang="en">EN</button>
+        <button type="button" data-lang="tr" lang="tr">TR</button>
+      </div>
+    </div>
     <h1>Frag<span>Predict</span> <small>API</small></h1>
-    <p>Sitedeki tahminler bu API'den gelir. İstekler ve yanıtlar JSON; kimlik doğrulama gerekmez.</p>
+    <p data-i18n="intro"></p>
   </header>
 
   <section class="card" id="baslarken">
-    <h2>Başlarken</h2>
+    <h2 data-i18n="start"></h2>
     <dl class="facts">
-      <dt>Adres</dt><dd><code id="base"></code></dd>
-      <dt>Biçim</dt><dd>JSON. POST isteklerinde <code>Content-Type: application/json</code></dd>
-      <dt>Şema</dt><dd><a href="openapi.json">openapi.json</a> (OpenAPI)</dd>
+      <dt data-i18n="address"></dt><dd><code id="base"></code></dd>
+      <dt data-i18n="format"></dt><dd data-i18n-html="format_v"></dd>
+      <dt data-i18n="schema"></dt><dd><a id="schema-link" href="openapi.json">openapi.json</a> (OpenAPI)</dd>
     </dl>
     <ul class="notes">
-      <li>Olasılıklar 0 ile 1 arasındadır.</li>
-      <li>Takımların sırası sonucu değiştirmez: <code>team1</code> ile <code>team2</code> yer değiştirirse olasılıklar da yer değiştirir.</li>
-      <li>Takım ve harita adları <code>GET /api/v1/teams</code> ve <code>GET /api/v1/maps</code> listelerindeki yazımla verilmelidir.</li>
+      <li data-i18n="note1"></li>
+      <li data-i18n-html="note2"></li>
+      <li data-i18n-html="note3"></li>
     </ul>
-    <p class="label">Örnek: Bo3 serisinde gelecek haritalar ve seri tahmini</p>
+    <p class="label" data-i18n="example"></p>
     <div class="code-wrap">
       <pre class="code" id="quick">…</pre>
-      <button type="button" class="copy" data-copy="quick">Kopyala</button>
+      <button type="button" class="copy" data-copy="quick" data-i18n="copy"></button>
     </div>
   </section>
 
   <section class="card">
-    <h2>Uç noktalar</h2>
-    <ul class="toc" id="toc"><li id="load-status">Yükleniyor…</li></ul>
+    <h2 data-i18n="endpoints"></h2>
+    <ul class="toc" id="toc"><li id="load-status" data-i18n="loading"></li></ul>
   </section>
 
   <div id="endpoints"></div>
 
-  <h2 class="group-title" id="hatalar">Hatalar</h2>
+  <h2 class="group-title" id="hatalar" data-i18n="errors"></h2>
   <section class="card">
-    <p style="margin-top:0">Hata yanıtlarının gövdesi <code>{"detail": …}</code> biçimindedir.</p>
+    <p style="margin-top:0" data-i18n-html="err_body"></p>
     <table class="errors">
-      <tr><td>400</td><td>İstek anlaşılır ama geçersiz: listede olmayan takım ya da harita, aynı takım iki kez, yanlış sayıda harita, desteklenmeyen format. <code>detail</code> açıklama metnidir.</td></tr>
-      <tr><td>422</td><td>Eksik alan ya da yanlış tür (örneğin <code>best_of</code> yerine metin). <code>detail</code> bir listedir; her öğede alanın yeri (<code>loc</code>) ve mesaj (<code>msg</code>) bulunur.</td></tr>
-      <tr><td>503</td><td>Model ya da seri tahmini geçici olarak kullanılamıyor; bir süre sonra tekrar denenebilir.</td></tr>
-      <tr><td>500</td><td>Sunucu hatası.</td></tr>
+      <tr><td>400</td><td data-i18n-html="e400"></td></tr>
+      <tr><td>422</td><td data-i18n-html="e422"></td></tr>
+      <tr><td>503</td><td data-i18n="e503"></td></tr>
+      <tr><td>500</td><td data-i18n="e500"></td></tr>
     </table>
   </section>
 
   <footer>
-    <p>CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.</p>
-    <p>Veri: <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
-    <p><a href="./">Tahmin sayfası</a> · <a href="https://github.com/Daisyhaxx/fragpredict-engine" target="_blank" rel="noopener">GitHub</a></p>
+    <p data-i18n="disclaimer"></p>
+    <p><span data-i18n="data"></span> <a href="https://www.kaggle.com/datasets/ektarr/counter-strike-pro-matches" target="_blank" rel="noopener">Counter-Strike Pro Matches</a> (ektarr, Kaggle) · <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></p>
+    <p><a href="./" data-i18n="predict_page"></a> · <a href="track-record">Track record</a> · <a href="https://github.com/Daisyhaxx/fragpredict-engine" target="_blank" rel="noopener">GitHub</a></p>
   </footer>
 </main>
 
 <script>
-  // Uç noktalar, alanlar ve açıklamalar /openapi.json'dan okunur (kaynak: api/main.py şemaları);
-  // bu sayfada elle yazılan sadece giriş ve hata bölümü.
+  // ---- Dil: kayıtlı tercih (fp_lang, sitenin diğer sayfalarıyla ortak) > tarayıcı dili; Türkçe değilse İngilizce.
+  // Sabit metinler aşağıda; uç nokta ve alan açıklamaları şemadan gelir: TR openapi.json, EN openapi.en.json.
+  // data-i18n-html olanlar yalnız bu sözlükteki sabit HTML'i alır (kullanıcı verisi değil).
+  const I18N = {
+    en: {
+      back: "← Prediction page", intro: "The predictions on the site come from this API. Requests and responses are JSON; no authentication needed.",
+      start: "Getting started", address: "Base URL", format: "Format", schema: "Schema",
+      format_v: "JSON. POST requests need <code>Content-Type: application/json</code>",
+      note1: "Probabilities are between 0 and 1.",
+      note2: "Team order doesn't change the result: if <code>team1</code> and <code>team2</code> swap, the probabilities swap too.",
+      note3: "Team and map names must match the spelling in the <code>GET /api/v1/teams</code> and <code>GET /api/v1/maps</code> lists.",
+      example: "Example: maps to be played and series prediction for a Bo3",
+      copy: "Copy", copied: "Copied", copy_failed: "Couldn't copy",
+      endpoints: "Endpoints", loading: "Loading…",
+      errors: "Errors", err_body: "Error responses have a <code>{\"detail\": …}</code> body.",
+      e400: "The request is understood but invalid: a team or map not in the list, the same team twice, the wrong number of maps, or an unsupported format. <code>detail</code> is a message.",
+      e422: "A missing field or wrong type (for example text instead of <code>best_of</code>). <code>detail</code> is a list; each item has the field's location (<code>loc</code>) and a message (<code>msg</code>).",
+      e503: "The model or series prediction is temporarily unavailable; try again shortly.",
+      e500: "Server error.",
+      disclaimer: "CS2 is a high-variance game; predictions are probabilities, not certainties.",
+      data: "Data:", predict_page: "Prediction page", other: "Other",
+      required: "required", default: "default: {v}", same: "Fields same as <code>{p}</code>.",
+      req_body: "Request body", response: "Response", try: "Try it", send: "Send", copy_curl: "Copy as curl",
+      body_aria: "Request body (JSON)", sending: "Sending…", bad_json: "Body isn't valid JSON: {m}",
+      send_failed: "Request failed: {m}", load_failed: "Couldn't load the API schema ({m}). Reloading the page may help.",
+      schema_file: "openapi.en.json",
+    },
+    tr: {
+      back: "← Tahmin sayfası", intro: "Sitedeki tahminler bu API'den gelir. İstekler ve yanıtlar JSON; kimlik doğrulama gerekmez.",
+      start: "Başlarken", address: "Adres", format: "Biçim", schema: "Şema",
+      format_v: "JSON. POST isteklerinde <code>Content-Type: application/json</code>",
+      note1: "Olasılıklar 0 ile 1 arasındadır.",
+      note2: "Takımların sırası sonucu değiştirmez: <code>team1</code> ile <code>team2</code> yer değiştirirse olasılıklar da yer değiştirir.",
+      note3: "Takım ve harita adları <code>GET /api/v1/teams</code> ve <code>GET /api/v1/maps</code> listelerindeki yazımla verilmelidir.",
+      example: "Örnek: Bo3 serisinde gelecek haritalar ve seri tahmini",
+      copy: "Kopyala", copied: "Kopyalandı", copy_failed: "Kopyalanamadı",
+      endpoints: "Uç noktalar", loading: "Yükleniyor…",
+      errors: "Hatalar", err_body: "Hata yanıtlarının gövdesi <code>{\"detail\": …}</code> biçimindedir.",
+      e400: "İstek anlaşılır ama geçersiz: listede olmayan takım ya da harita, aynı takım iki kez, yanlış sayıda harita, desteklenmeyen format. <code>detail</code> açıklama metnidir.",
+      e422: "Eksik alan ya da yanlış tür (örneğin <code>best_of</code> yerine metin). <code>detail</code> bir listedir; her öğede alanın yeri (<code>loc</code>) ve mesaj (<code>msg</code>) bulunur.",
+      e503: "Model ya da seri tahmini geçici olarak kullanılamıyor; bir süre sonra tekrar denenebilir.",
+      e500: "Sunucu hatası.",
+      disclaimer: "CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.",
+      data: "Veri:", predict_page: "Tahmin sayfası", other: "Diğer",
+      required: "zorunlu", default: "varsayılan: {v}", same: "Alanları <code>{p}</code> ile aynı.",
+      req_body: "İstek gövdesi", response: "Yanıt", try: "Dene", send: "Gönder", copy_curl: "curl olarak kopyala",
+      body_aria: "İstek gövdesi (JSON)", sending: "Gönderiliyor…", bad_json: "Gövde geçerli JSON değil: {m}",
+      send_failed: "İstek gönderilemedi: {m}", load_failed: "API şeması yüklenemedi ({m}). Sayfa yenilenerek tekrar denenebilir.",
+      schema_file: "openapi.json",
+    },
+  };
+  function detectLang() {
+    try { const s = localStorage.getItem("fp_lang"); if (s === "en" || s === "tr") return s; } catch {}
+    const langs = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+    return String(langs[0]).toLowerCase().startsWith("tr") ? "tr" : "en";
+  }
+  let LANG = detectLang();
+  const t = (key, vars = {}) => String(I18N[LANG][key] ?? I18N.en[key]).replace(/\{(\w+)\}/g, (_, k) => vars[k] ?? "");
+  const specs = {};   // dil -> şema (bir kez indirilir)
+
+  function applyStatic() {
+    document.documentElement.lang = LANG;
+    for (const el of document.querySelectorAll("[data-i18n]")) el.textContent = t(el.dataset.i18n);
+    for (const el of document.querySelectorAll("[data-i18n-html]")) el.innerHTML = I18N[LANG][el.dataset.i18nHtml];
+    for (const b of document.querySelectorAll(".lang button")) b.setAttribute("aria-pressed", String(b.dataset.lang === LANG));
+    const link = document.getElementById("schema-link");
+    link.href = link.textContent = t("schema_file");
+  }
+  for (const b of document.querySelectorAll(".lang button")) {
+    b.addEventListener("click", () => {
+      LANG = b.dataset.lang;
+      try { localStorage.setItem("fp_lang", LANG); } catch {}
+      applyStatic();
+      loadSpec();
+    });
+  }
+
+  // Uç noktalar, alanlar ve açıklamalar şemadan okunur (kaynak: api/main.py şemaları, İngilizcesi
+  // api/openapi_en.py); bu sayfada elle yazılan sadece giriş ve hata bölümü.
   const BASE = new URL(".", location.href);
   const STATUS_TEXT = { 200: "OK", 400: "Bad Request", 404: "Not Found", 422: "Unprocessable Content", 500: "Internal Server Error", 503: "Service Unavailable" };
   let spec = null;
@@ -234,9 +324,9 @@
       const c = children(prop);
       const same = c && c.ref && seen.get(c.ref);
       const chips = [];
-      if (isRequest && required.has(name)) chips.push('<span class="chip req">zorunlu</span>');
-      else if (isRequest && "default" in prop) chips.push(`<span class="chip">varsayılan: ${esc(JSON.stringify(prop.default))}</span>`);
-      const note = same ? ` <span class="same">Alanları <code>${esc(same)}</code> ile aynı.</span>` : "";
+      if (isRequest && required.has(name)) chips.push(`<span class="chip req">${esc(t("required"))}</span>`);
+      else if (isRequest && "default" in prop) chips.push(`<span class="chip">${esc(t("default", { v: JSON.stringify(prop.default) }))}</span>`);
+      const note = same ? ` <span class="same">${t("same", { p: esc(same) })}</span>` : "";
       html += `<div class="field${depth ? " nested" : ""}" style="--depth:${depth}">
         <div class="fname"><code>${esc(name)}</code><span class="ftype">${esc(typeName(prop))}</span></div>
         <div class="fdesc">${chips.join("")}${rich(prop.description || "")}${note}</div>
@@ -280,9 +370,9 @@
     const label = button.textContent;
     try {
       await navigator.clipboard.writeText(text);
-      button.textContent = "Kopyalandı";
+      button.textContent = t("copied");
     } catch {
-      button.textContent = "Kopyalanamadı";
+      button.textContent = t("copy_failed");
     }
     setTimeout(() => { button.textContent = label; }, 1500);
   }
@@ -294,7 +384,7 @@
     const groups = new Map(order.map((name) => [name, []]));
     for (const [path, item] of Object.entries(spec.paths)) {
       for (const [method, op] of Object.entries(item)) {
-        const tag = (op.tags && op.tags[0]) || "Diğer";
+        const tag = (op.tags && op.tags[0]) || t("other");
         if (!groups.has(tag)) groups.set(tag, []);
         groups.get(tag).push({ path, method, op });
       }
@@ -310,14 +400,14 @@
       <div class="ep-head"><span class="method ${method}">${method.toUpperCase()}</span><code class="path">${esc(path)}</code></div>
       <h3>${esc(op.summary || "")}</h3>
       ${op.description ? `<p class="desc">${rich(op.description)}</p>` : ""}
-      ${reqSchema ? `<h4>İstek gövdesi</h4>${fieldRows(reqSchema, true)}` : ""}
-      ${resSchema ? `<h4>Yanıt</h4>${fieldRows(resSchema, false)}` : ""}
+      ${reqSchema ? `<h4>${esc(t("req_body"))}</h4>${fieldRows(reqSchema, true)}` : ""}
+      ${resSchema ? `<h4>${esc(t("response"))}</h4>${fieldRows(resSchema, false)}` : ""}
       <div class="try">
-        <h4>Dene</h4>
-        ${reqSchema ? `<textarea class="body" rows="${body.split("\n").length + 1}" spellcheck="false" aria-label="İstek gövdesi (JSON)">${esc(body)}</textarea>` : ""}
+        <h4>${esc(t("try"))}</h4>
+        ${reqSchema ? `<textarea class="body" rows="${body.split("\n").length + 1}" spellcheck="false" aria-label="${esc(t("body_aria"))}">${esc(body)}</textarea>` : ""}
         <div class="actions">
-          <button type="button" class="send">Gönder</button>
-          <button type="button" class="copy curl">curl olarak kopyala</button>
+          <button type="button" class="send">${esc(t("send"))}</button>
+          <button type="button" class="copy curl">${esc(t("copy_curl"))}</button>
         </div>
         <div class="out" hidden><p class="status" role="status"></p><pre class="code"></pre></div>
       </div>
@@ -351,7 +441,7 @@
     try {
       return { text: JSON.stringify(JSON.parse(box.value)) };
     } catch (err) {
-      return { text: box.value, error: `Gövde geçerli JSON değil: ${err.message}` };
+      return { text: box.value, error: t("bad_json", { m: err.message }) };
     }
   }
 
@@ -369,7 +459,7 @@
       return;
     }
     button.disabled = true;
-    status.textContent = "Gönderiliyor…";
+    status.textContent = t("sending");
     pre.hidden = true;
     const started = performance.now();
     try {
@@ -386,7 +476,7 @@
       pre.innerHTML = highlight(pretty);
       pre.hidden = false;
     } catch (err) {
-      status.innerHTML = `<span class="bad">İstek gönderilemedi: ${esc(err.message)}</span>`;
+      status.innerHTML = `<span class="bad">${esc(t("send_failed", { m: err.message }))}</span>`;
     } finally {
       button.disabled = false;
     }
@@ -402,20 +492,27 @@
     else if (button.classList.contains("curl")) copyText(button, curlFor(card.dataset.method, card.dataset.path, requestBody(card).text));
   });
 
-  async function init() {
-    document.getElementById("base").textContent = BASE.href.replace(/\/$/, "");
+  // Dile göre şemayı indir (önbellekli) ve çiz. Dil değişince "Dene" kutularındaki düzenlemeler sıfırlanır.
+  async function loadSpec() {
+    const lang = LANG;
     try {
-      const res = await fetch(new URL("openapi.json", BASE));
-      if (!res.ok) throw new Error(`HTTP ${res.status}`);
-      spec = await res.json();
+      if (!specs[lang]) {
+        const res = await fetch(new URL(t("schema_file"), BASE));
+        if (!res.ok) throw new Error(`HTTP ${res.status}`);
+        specs[lang] = await res.json();
+      }
+      if (lang !== LANG) return;   // bu arada dil yine değişti
+      spec = specs[lang];
       render();
     } catch (err) {
-      document.getElementById("load-status").innerHTML =
-        `<span id="load-error">API şeması yüklenemedi (${esc(err.message)}). Sayfa yenilenerek tekrar denenebilir.</span>`;
+      const toc = document.getElementById("toc");
+      toc.innerHTML = `<li><span id="load-error">${esc(t("load_failed", { m: err.message }))}</span></li>`;
     }
   }
 
-  init();
+  document.getElementById("base").textContent = BASE.href.replace(/\/$/, "");
+  applyStatic();
+  loadSpec();
 </script>
 </body>
 </html>
