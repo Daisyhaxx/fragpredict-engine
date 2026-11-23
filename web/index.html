@@ -35,7 +35,18 @@
   .lang button[aria-pressed="true"] { background: var(--line); color: var(--text); }
   .lang button:hover { color: var(--text); }
   header h1 span { color: var(--t1); }
-  header p { margin: 6px 0 28px; color: var(--muted); }
+  header p { margin: 6px 0 20px; color: var(--muted); }
+  /* Track record bağlantısı: başlığın altında, formun üstünde ince bir kart */
+  .tr-link { display: flex; align-items: center; gap: 12px; margin-bottom: 16px; padding: 12px 16px;
+             background: var(--card); border: 1px solid var(--line); border-radius: 12px;
+             color: var(--text); text-decoration: none; }
+  .tr-link:hover { border-color: var(--t1); }
+  .tr-link:hover .arrow { color: var(--t1); transform: translateX(2px); }
+  .tr-link:focus-visible { outline: 2px solid var(--t2); outline-offset: 1px; }
+  .tr-link svg { flex: none; }
+  .tr-link .txt { flex: 1; min-width: 0; font-size: 0.92rem; color: var(--muted); }
+  .tr-link .txt b { color: var(--text); font-weight: 600; margin-right: 6px; }
+  .tr-link .arrow { flex: none; color: var(--muted); transition: transform 0.15s ease; }
 
   .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 20px; }
   .teams { display: grid; grid-template-columns: 1fr auto 1fr; gap: 12px; align-items: end; }
@@ -149,6 +160,12 @@
     <p data-i18n="tagline"></p>
   </header>
 
+  <a class="tr-link" href="track-record">
+    <svg width="22" height="22" viewBox="0 0 40 40" aria-hidden="true"><rect x="7" y="4" width="12" height="32" rx="4" fill="#f5a524"/><rect x="21" y="16" width="12" height="20" rx="4" fill="#4ea1ff"/></svg>
+    <span class="txt"><b data-i18n="track"></b><span data-i18n="tr_text"></span></span>
+    <span class="arrow" aria-hidden="true">→</span>
+  </a>
+
   <form id="form" class="card" novalidate>
     <div class="teams">
       <label><span data-i18n="team1"></span>
@@ -215,6 +232,7 @@
       reset: "Show model prediction", th_map: "Map", th_prob: "Played", wins: " wins",
       disclaimer: "CS2 is a high-variance game; predictions are probabilities, not certainties.",
       data: "Data:", track: "Track record", api_docs: "API docs",
+      tr_text: "Every tier‑1 series we predict, logged before the match. Hits and misses.",
       model_info: "Data: {from} – {to} · Per-map accuracy on unseen matches {acc}, ROC-AUC {auc}.",
       load_error: "Couldn't load data: {msg}. Reloading the page may help.",
       err_503: "The model is still loading; try again in a moment.", err_500: "Prediction failed (server error).",
@@ -239,6 +257,7 @@
       reset: "Model tahminini göster", th_map: "Harita", th_prob: "Gelme", wins: " kazanır",
       disclaimer: "CS2 yüksek varyanslı bir oyun; tahminler kesin sonuç değil, olasılıktır.",
       data: "Veri:", track: "Track record", api_docs: "API dokümantasyonu",
+      tr_text: "Tahmin ettiğimiz her tier‑1 seri maçtan önce kayıtlı. Tutanlar da tutmayanlar da.",
       model_info: "Veri: {from} – {to} · Görülmemiş maçlarda harita başına doğruluk {acc}, ROC-AUC {auc}.",
       load_error: "Veriler yüklenemedi: {msg}. Sayfa yenilenerek tekrar denenebilir.",
       err_status: "Sunucu hatası ({s})",
