@@ -127,7 +127,14 @@ app.add_middleware(
 # Şemalar
 # --------------------------------------------------------------------------- #
 # Açıklamalar herkese açık API dokümanında (/docs) aynen görünür.
-TEAM_HINT = "`GET /api/v1/teams` listesindeki yazımla aynı olmalı."
+TEAM_HINT = ("`GET /api/v1/teams` listesindeki yazımla aynı olmalı. Artık kullanılmayan bir ad verilirse "
+             "(listedeki `redirects`) tahmin takımın güncel adıyla yapılır, bkz. `resolved_teams`.")
+TEAM_USED = ("Tahminde kullanılan {n} takım: istekteki ad; ad artık kullanılmıyorsa güncel adı "
+             "(bkz. `resolved_teams`).")
+RESOLVED_TEAMS = ("İstekteki adı artık kullanılmayan takımlar: kadrosunun çekirdeği (son kadrosunun en az 3 "
+                  "oyuncusu) başka bir adla oynamaya devam ediyor; tahmin o güncel adla yapıldı. Çözülme yoksa boş liste.")
+INACTIVE_TEAMS = ("Tahminde kullanılan adıyla verideki son maçtan geriye 120 gün içinde maça çıkmamış takımlar: "
+                  "tahmin son bilinen kadrosuyla ve eski verisiyle yapıldı, güncel olmayabilir. Yoksa boş liste.")
 P1 = "team1'in kazanma olasılığı (0–1)."
 MODEL_VERSION_HINT = "Harita modelinin sürümü (özellik seti ve güç puanı); model değişince değişir."
 # Seri etkisi (src/series.py): aynı serinin haritaları bağımsız değil; haritaya gösterilen olasılık
@@ -139,6 +146,21 @@ MAP_IN_SERIES = (f"Bu haritada {P1} Seri başlamadan önceki tahmin; tek harita 
 SERIES_DEPENDENCE_NOTE = ("Seri olasılığı, haritalar arasındaki bağımlılığı hesaba katar: iki takımın o günkü "
                           "durumu bütün haritalara ortak yansır, bu yüzden 2-0 / 0-2 skorları haritalar "
                           "bağımsız olsaydı olacağından daha olasıdır.")
+
+
+class ResolvedTeam(BaseModel):
+    side: Literal["team1", "team2"] = Field(description="İstekte hangi takım.")
+    requested: str = Field(description="İstekteki ad.")
+    resolved: str = Field(description="Tahminde kullanılan güncel ad.")
+    chain: list[str] = Field(description="Ad zinciri, istekteki addan güncel ada; örneğin `[\"TDK\", \"1w Team\"]`.")
+    requested_last_match: str = Field(description="İstekteki adın verideki son maçı, YYYY-AA-GG.")
+    resolved_since: str = Field(description="Çekirdeğin güncel adla ilk maçı, YYYY-AA-GG.")
+
+
+class InactiveTeam(BaseModel):
+    side: Literal["team1", "team2"] = Field(description="İstekte hangi takım.")
+    team: str = Field(description="Takım.")
+    last_match: str = Field(description="Verideki son maçı, YYYY-AA-GG.")
 
 
 class PredictRequest(BaseModel):
@@ -153,8 +175,8 @@ class PredictRequest(BaseModel):
 
 
 class PredictResponse(BaseModel):
-    team1: str = Field(description="İstekteki birinci takım.")
-    team2: str = Field(description="İstekteki ikinci takım.")
+    team1: str = Field(description=TEAM_USED.format(n="birinci"))
+    team2: str = Field(description=TEAM_USED.format(n="ikinci"))
     map: str = Field(description="Harita.")
     tier: str = Field(description="İstekteki seviye.")
     best_of: int = Field(description="İstekteki format.")
@@ -163,6 +185,8 @@ class PredictResponse(BaseModel):
     predicted_winner: str = Field(description="Kazanma olasılığı yüksek olan takım.")
     model: str = Field(description="Tahmini üreten model.")
     model_version: str = Field(description=MODEL_VERSION_HINT)
+    resolved_teams: list[ResolvedTeam] = Field(default=[], description=RESOLVED_TEAMS)
+    inactive_teams: list[InactiveTeam] = Field(default=[], description=INACTIVE_TEAMS)
     logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
                                            "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
@@ -210,8 +234,8 @@ class MapProbability(BaseModel):
 
 
 class SeriesResponse(BaseModel):
-    team1: str = Field(description="İstekteki birinci takım.")
-    team2: str = Field(description="İstekteki ikinci takım.")
+    team1: str = Field(description=TEAM_USED.format(n="birinci"))
+    team2: str = Field(description=TEAM_USED.format(n="ikinci"))
     best_of: int = Field(description="İstekteki format.")
     lineup_source: Literal["model", "manual"] = Field(
         description="`model`: haritaları model seçti. `manual`: istekteki `maps` kullanıldı.")
@@ -226,6 +250,8 @@ class SeriesResponse(BaseModel):
     maps: list[MapProbability] = Field(description="Veto havuzundaki her harita, gelme olasılığına göre sıralı.")
     model: str = Field(description="Tahmini üreten modeller.")
     model_version: str = Field(description=MODEL_VERSION_HINT)
+    resolved_teams: list[ResolvedTeam] = Field(default=[], description=RESOLVED_TEAMS)
+    inactive_teams: list[InactiveTeam] = Field(default=[], description=INACTIVE_TEAMS)
     logged_to_db: bool = Field(description="Tahmin, modelin başarısını ölçmek için kaydedildi mi. IP ya da "
                                            "kişisel bilgi tutulmaz; aynı maç kısa sürede tekrar sorulursa kayıt atlanır.")
 
@@ -234,6 +260,10 @@ class TeamsResponse(BaseModel):
     count: int = Field(description="Takım sayısı.")
     teams: list[str] = Field(description="Verideki son maçtan geriye 120 gün içinde maça çıkmış takımlar, alfabetik. "
                                          "Tahmin uç noktaları verideki daha eski takımları da kabul eder.")
+    redirects: dict[str, str] = Field(
+        default={}, description="Artık kullanılmayan adlar ve tahminde yerlerine kullanılan güncel ad (eski ad → güncel "
+                                "ad): kadronun çekirdeği başka bir adla oynamaya devam ediyor. Bu adlar `teams` "
+                                "listesinde yok; tahmin uç noktaları kabul eder ve güncel adla tahmin eder.")
 
 
 class MapsResponse(BaseModel):
@@ -382,6 +412,37 @@ def _log_series_to_supabase(result: dict) -> bool:
 
 
 # --------------------------------------------------------------------------- #
+# Takım adı çözümleme (src/team_identity.py): artık kullanılmayan ad -> güncel ad
+# --------------------------------------------------------------------------- #
+def _resolve_teams(predictor: Predictor, team1: str, team2: str) -> tuple[str, str, dict]:
+    """İstekteki adlar -> tahminde kullanılacak adlar ve yanıta eklenecek notlar. Bilinmeyen ad 400.
+    Halefi olmayan ad aynen döner (tahmin, çözümleme yokken olduğuyla aynı)."""
+    team1, team2 = team1.strip(), team2.strip()
+    unknown = [t for t in (team1, team2) if t not in predictor.known_teams]
+    if unknown:
+        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
+    if team1 == team2:
+        raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
+    resolved, inactive, used = [], [], {}
+    for side, name in (("team1", team1), ("team2", team2)):
+        r = predictor.resolve_team(name)
+        used[side] = r.resolved
+        if r.changed:
+            resolved.append(ResolvedTeam(side=side, requested=name, resolved=r.resolved,
+                                         chain=[name] + [s.new for s in r.chain],
+                                         requested_last_match=str(r.last_match.date()),
+                                         resolved_since=str(r.chain[-1].new_first_core_match.date())))
+            logger.info("Takım adı çözüldü: %s", r.reason())
+        if r.resolved not in predictor.active_teams:
+            inactive.append(InactiveTeam(side=side, team=r.resolved,
+                                         last_match=str(predictor.team_last_match[r.resolved].date())))
+    if used["team1"] == used["team2"]:
+        raise HTTPException(status_code=400, detail=f"{team1} ve {team2} aynı takım: ikisi de bugün "
+                                                    f"{used['team1']} adıyla oynuyor.")
+    return used["team1"], used["team2"], {"resolved_teams": resolved, "inactive_teams": inactive}
+
+
+# --------------------------------------------------------------------------- #
 # Endpoint'ler
 # --------------------------------------------------------------------------- #
 @app.get("/", include_in_schema=False)
@@ -429,8 +490,10 @@ def health():
          description="Takım seçimi için güncel takım listesi. Tahmin isteklerindeki takım adları buradaki yazımla aynı olmalı.")
 def list_teams():
     predictor: Predictor = state["predictor"]
-    teams = sorted(predictor.active_teams)
-    return TeamsResponse(count=len(teams), teams=teams)
+    # Devredilmiş adlar listede yok (aynı takım iki adla görünmesin); yazılırsa redirects ile güncel ada gider.
+    redirects = predictor.identity.redirects()
+    teams = sorted(t for t in predictor.active_teams if t not in redirects)
+    return TeamsResponse(count=len(teams), teams=teams, redirects=redirects)
 
 
 # Sadece AKTİF harita havuzu: src/predict.py compute_active_map_pool. Havuzdan çıkanlar listelenmez.
@@ -475,16 +538,12 @@ def predict_series(request: SeriesRequest):
     if predictor.veto_model is None:
         raise HTTPException(status_code=503, detail="Seri tahmini şu an kullanılamıyor (veto modeli yüklü değil).")
 
-    if request.team1.strip() == request.team2.strip():
-        raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
     if request.best_of not in (1, 3, 5):
         raise HTTPException(status_code=400, detail="best_of yalnızca 1, 3 veya 5 olabilir.")
-    unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
-    if unknown:
-        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
+    team1, team2, notes = _resolve_teams(predictor, request.team1, request.team2)
 
     try:
-        result = predictor.predict_series(team1=request.team1, team2=request.team2,
+        result = predictor.predict_series(team1=team1, team2=team2,
                                           best_of=request.best_of, maps=request.maps)
     except ValueError as exc:
         raise HTTPException(status_code=400, detail=str(exc)) from exc
@@ -493,7 +552,7 @@ def predict_series(request: SeriesRequest):
         raise HTTPException(status_code=500, detail="Tahmin üretilemedi, sunucu hatası.") from exc
 
     logged = _log_series_to_supabase(result)
-    return SeriesResponse(**result, logged_to_db=logged)
+    return SeriesResponse(**result, **notes, logged_to_db=logged)
 
 
 @app.post("/api/v1/predict", response_model=PredictResponse, tags=["Tahmin"], summary="Tek harita",
@@ -503,8 +562,6 @@ def predict_match(request: PredictRequest):
     if predictor is None:
         raise HTTPException(status_code=503, detail="Model henüz yüklenmedi; birazdan tekrar denenebilir.")
 
-    if request.team1.strip() == request.team2.strip():
-        raise HTTPException(status_code=400, detail="team1 ve team2 aynı takım olamaz.")
     if request.best_of not in (1, 3, 5):
         raise HTTPException(status_code=400, detail="best_of yalnızca 1, 3 veya 5 olabilir.")
     # Eğitimde görülmemiş tier modele NaN kategori olarak gider -> sessizce saçma tahmin.
@@ -512,15 +569,13 @@ def predict_match(request: PredictRequest):
     if request.tier not in valid_tiers:
         raise HTTPException(status_code=400, detail=f"tier yalnızca {', '.join(valid_tiers)} olabilir.")
     # CLI bilinmeyen takımı lig ortalamasıyla (soğuk başlangıç) tahmin eder; herkese açık
-    # API'de yazım hatası sessizce anlamsız bir tahmine dönüşmesin diye reddediyoruz.
-    unknown = [t for t in (request.team1, request.team2) if t not in predictor.known_teams]
-    if unknown:
-        raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
+    # API'de yazım hatası sessizce anlamsız bir tahmine dönüşmesin diye reddediyoruz (_resolve_teams).
+    team1, team2, notes = _resolve_teams(predictor, request.team1, request.team2)
 
     try:
         result = predictor.predict(
-            team1=request.team1,
-            team2=request.team2,
+            team1=team1,
+            team2=team2,
             map_name=request.map_name,
             tier=request.tier,
             best_of=request.best_of,
@@ -535,4 +590,4 @@ def predict_match(request: PredictRequest):
 
     logged = _log_prediction_to_supabase(result)
 
-    return PredictResponse(**result, logged_to_db=logged)
+    return PredictResponse(**result, **notes, logged_to_db=logged)

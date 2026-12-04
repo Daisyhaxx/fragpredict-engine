@@ -98,6 +98,11 @@
   #reset { border: 1px solid var(--line); background: var(--bg); color: var(--muted); padding: 4px 10px; font-size: 0.85rem; }
   #reset:hover { color: var(--text); }
   #lineup-prob { margin: 4px 0 12px; color: var(--muted); font-size: 0.9rem; }
+  /* Takım adı notu: eski ad güncel ada çözüldüyse ya da takım uzun süredir oynamadıysa */
+  #team-notes { margin: 0 0 14px; padding: 8px 12px; border-left: 3px solid var(--t1); border-radius: 6px;
+                background: var(--bg); color: var(--muted); font-size: 0.85rem; }
+  #team-notes p { margin: 0; }
+  #team-notes p + p { margin-top: 4px; }
   #lineup-prob strong { color: var(--text); }
 
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }
@@ -189,6 +194,7 @@
   </form>
 
   <section id="result" class="card" aria-live="polite" hidden>
+    <div id="team-notes" hidden></div>
     <div class="lineup-head">
       <h2 id="lineup-title"></h2>
       <button type="button" id="reset" data-i18n="reset" hidden></button>
@@ -248,6 +254,8 @@
       series1: "On this map", seriesN: "Series, if these maps are played",
       err_both: "Pick both teams.", err_unknown: "Not in the list: {t}. Pick teams from the list.",
       err_same: "A team can't play itself.", locale: "en-US",
+      note_resolved: "“{old}” hasn't played since {last}; the core of its roster has played as “{new}” since {since}, so this prediction is for {new}.",
+      note_inactive: "{team} last played on {last} in our data; the prediction uses its last known lineup and may be out of date.",
     },
     tr: {
       title: "FragPredict — CS2 harita tahmini",
@@ -272,6 +280,8 @@
       series1: "Bu haritada", seriesN: "Bu haritalar oynanırsa seri",
       err_both: "İki takım da seçilmeli.", err_unknown: "Listede olmayan takım: {t}. Takımlar listeden seçilmeli.",
       err_same: "Aynı takım iki kez seçilemez.", locale: "tr-TR",
+      note_resolved: "“{old}” {last} tarihinden beri maç oynamadı; kadrosunun çekirdeği {since} tarihinden beri “{new}” adıyla oynuyor, tahmin {new} için yapıldı.",
+      note_inactive: "{team} verimizdeki son maçını {last} tarihinde oynadı; tahmin son bilinen kadrosuyla yapıldı, güncel olmayabilir.",
     },
   };
   function detectLang() {
@@ -351,7 +361,9 @@
         getJSON("api/v1/model"),
       ]);
 
-      knownTeams = new Set(teams.teams);
+      // Artık kullanılmayan adlar listede yok ama yazılırsa kabul edilir: API güncel adla tahmin eder
+      // ve yanıttaki resolved_teams ile sonucun üstünde not gösterilir.
+      knownTeams = new Set([...teams.teams, ...Object.keys(teams.redirects || {})]);
       const list = $("team-list");
       for (const name of teams.teams) {
         const opt = document.createElement("option");
@@ -434,8 +446,25 @@
     requestSeries(current.team1, current.team2, current.bestOf, maps);
   }
 
+  function renderTeamNotes(r) {
+    const box = $("team-notes");
+    box.textContent = "";
+    for (const x of r.resolved_teams || []) {
+      const p = document.createElement("p");
+      p.textContent = t("note_resolved", { old: x.requested, new: x.resolved, last: fmtDate(x.requested_last_match), since: fmtDate(x.resolved_since) });
+      box.appendChild(p);
+    }
+    for (const x of r.inactive_teams || []) {
+      const p = document.createElement("p");
+      p.textContent = t("note_inactive", { team: x.team, last: fmtDate(x.last_match) });
+      box.appendChild(p);
+    }
+    box.hidden = !box.childElementCount;
+  }
+
   function render(r) {
     const n = r.lineup.length;
+    renderTeamNotes(r);
     $("lineup-title").textContent = t(r.lineup_source === "model" ? "title_model" : "title_manual");
     $("reset").hidden = r.lineup_source === "model";
 

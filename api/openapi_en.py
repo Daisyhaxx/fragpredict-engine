@@ -48,10 +48,14 @@ EN: dict[str, str] = {
         "Win probabilities of two teams on a known map. Team order doesn't change the result.",
 
     # --- istek alanları
-    "Birinci takım. `GET /api/v1/teams` listesindeki yazımla aynı olmalı.":
-        "First team. Must match the spelling in the `GET /api/v1/teams` list.",
-    "İkinci takım. `GET /api/v1/teams` listesindeki yazımla aynı olmalı.":
-        "Second team. Must match the spelling in the `GET /api/v1/teams` list.",
+    "Birinci takım. `GET /api/v1/teams` listesindeki yazımla aynı olmalı. Artık kullanılmayan bir ad verilirse "
+    "(listedeki `redirects`) tahmin takımın güncel adıyla yapılır, bkz. `resolved_teams`.":
+        "First team. Must match the spelling in the `GET /api/v1/teams` list. If a name that is no longer in use is "
+        "given (`redirects` in the list), the prediction uses the team's current name, see `resolved_teams`.",
+    "İkinci takım. `GET /api/v1/teams` listesindeki yazımla aynı olmalı. Artık kullanılmayan bir ad verilirse "
+    "(listedeki `redirects`) tahmin takımın güncel adıyla yapılır, bkz. `resolved_teams`.":
+        "Second team. Must match the spelling in the `GET /api/v1/teams` list. If a name that is no longer in use is "
+        "given (`redirects` in the list), the prediction uses the team's current name, see `resolved_teams`.",
     "Seri formatı: 1, 3 ya da 5.": "Series format: 1, 3 or 5.",
     "Harita. `GET /api/v1/maps` listesindeki aktif havuzdan olmalı.":
         "Map. Must be from the active pool in the `GET /api/v1/maps` list.",
@@ -88,8 +92,35 @@ EN: dict[str, str] = {
     "`brier_score`, `accuracy_at_0.5`).":
         "Per-map metrics measured on an evaluation period the model never saw in training (`roc_auc`, `log_loss`, "
         "`brier_score`, `accuracy_at_0.5`).",
-    "İstekteki birinci takım.": "First team from the request.",
-    "İstekteki ikinci takım.": "Second team from the request.",
+    "Tahminde kullanılan birinci takım: istekteki ad; ad artık kullanılmıyorsa güncel adı (bkz. `resolved_teams`).":
+        "First team used for the prediction: the name from the request, or its current name if that name is no "
+        "longer in use (see `resolved_teams`).",
+    "Tahminde kullanılan ikinci takım: istekteki ad; ad artık kullanılmıyorsa güncel adı (bkz. `resolved_teams`).":
+        "Second team used for the prediction: the name from the request, or its current name if that name is no "
+        "longer in use (see `resolved_teams`).",
+    "İstekteki adı artık kullanılmayan takımlar: kadrosunun çekirdeği (son kadrosunun en az 3 oyuncusu) başka bir "
+    "adla oynamaya devam ediyor; tahmin o güncel adla yapıldı. Çözülme yoksa boş liste.":
+        "Teams whose requested name is no longer in use: the core of their roster (at least 3 players of the last "
+        "lineup) plays on under another name, and the prediction used that current name. Empty list if none.",
+    "Tahminde kullanılan adıyla verideki son maçtan geriye 120 gün içinde maça çıkmamış takımlar: tahmin son "
+    "bilinen kadrosuyla ve eski verisiyle yapıldı, güncel olmayabilir. Yoksa boş liste.":
+        "Teams that, under the name used for the prediction, haven't played within 120 days before the last match "
+        "in the data: the prediction uses their last known lineup and old data and may be out of date. Empty list if none.",
+    "İstekte hangi takım.": "Which team in the request.",
+    "İstekteki ad.": "Name from the request.",
+    "Tahminde kullanılan güncel ad.": "Current name used for the prediction.",
+    "Ad zinciri, istekteki addan güncel ada; örneğin `[\"TDK\", \"1w Team\"]`.":
+        "Chain of names from the requested name to the current one, e.g. `[\"TDK\", \"1w Team\"]`.",
+    "İstekteki adın verideki son maçı, YYYY-AA-GG.": "Last match of the requested name in the data, YYYY-MM-DD.",
+    "Çekirdeğin güncel adla ilk maçı, YYYY-AA-GG.": "First match of the core under the current name, YYYY-MM-DD.",
+    "Takım.": "Team.",
+    "Verideki son maçı, YYYY-AA-GG.": "Its last match in the data, YYYY-MM-DD.",
+    "Artık kullanılmayan adlar ve tahminde yerlerine kullanılan güncel ad (eski ad → güncel ad): kadronun çekirdeği "
+    "başka bir adla oynamaya devam ediyor. Bu adlar `teams` listesinde yok; tahmin uç noktaları kabul eder ve güncel "
+    "adla tahmin eder.":
+        "Names no longer in use and the current name used in their place for predictions (old name → current name): "
+        "the core of the roster plays on under another name. These names aren't in `teams`; the prediction "
+        "endpoints accept them and predict with the current name.",
     "İstekteki format.": "Format from the request.",
     "İstekteki seviye.": "Tier from the request.",
     "Harita.": "Map.",

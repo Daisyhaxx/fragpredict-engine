@@ -28,6 +28,10 @@ Bekleyen maçın iki girdisi:
 Geçmiş: datetime < maç zamanı. Eğitim tablosuyla birebir aynı olduğu
 tests/test_train_serve_parity.py ile test ediliyor.
 
+Takım adı: predict / predict_series adı olduğu gibi kullanır. Artık kullanılmayan (kadrosunun
+çekirdeği başka adla oynayan) bir ad için güncel adı resolve_team verir (src/team_identity.py);
+API ve panel tahminden önce çağırır.
+
 Kullanım (CLI):
     python -m src.predict --team1 "Natus Vincere" --team2 "Vitality" --map Mirage --tier tier1 --bestof 3
 
@@ -76,6 +80,7 @@ from src.pipeline import (
 from src.player_rating import PlayerRatingEngine, load_match_lineups
 from src.series import MAP_STATE_COLS, series_for_lineup, series_from_maps, series_sigma
 from src.symmetry import symmetric_proba
+from src.team_identity import Resolution, find_successions
 from src.veto import (N_PICKS, POOL_SIZE, VetoModel, build_feature_tensor, lineup_set_probs, mask_of,
                       most_likely_lineup)
 
@@ -311,6 +316,28 @@ class Predictor:
                     len(self.active_teams - set(self._roster_rows)))
 
         self.veto_pool = veto_pool(maps, self.active_maps, self.cfg.active_pool_window_days)
+
+        # Takım kimliği devri (src/team_identity.py): artık kullanılmayan ad -> çekirdeğinin güncel adı.
+        # Tahmin fonksiyonları adı OLDUĞU GİBİ kullanır; çözümleme çağıranın işi (API, panel).
+        self.identity = find_successions(matches, lineups)
+        self.team_last_match = last_match.to_dict()
+        ceded_active = sorted(t for t in self.active_teams if t in self.identity.successions)
+        logger.info("Takım kimliği: %d devredilmiş ad (%d tanesi aktif listede: %s).", len(self.identity.successions),
+                    len(ceded_active), ", ".join(f"{t} -> {self.identity.resolve(t).resolved}" for t in ceded_active))
+
+    def resolve_team(self, name: str) -> Resolution:
+        """Tahminde kullanılacak ad: ad devredilmişse zincirin sonundaki güncel ad, değilse aynısı.
+        Resolution.reason() kısa gerekçe; .chain devir halkaları (bkz. src/team_identity.py)."""
+        return self.identity.resolve(name)
+
+    def team_status(self, name: str) -> dict:
+        """Ad hakkında arayüz/panel bilgisi: veride var mı, son maç, aktif listede mi, halefi."""
+        if name not in self.known_teams:
+            return {"name": name, "known": False}
+        r = self.resolve_team(name)
+        return {"name": name, "known": True, "last_match": self.team_last_match[name],
+                "active": name in self.active_teams, "successor": r.resolved if r.changed else None,
+                "successor_since": r.chain[-1].new_first_core_match if r.changed else None}
 
     # ----------------------------------------------------------------- #
     # Bekleyen maç -- "T anında oynanan bir maç için pipeline ne üretirdi?"
