@@ -116,8 +116,8 @@ below for an honest discussion of what this model can and cannot do.
 
 ## Data
 
-Source: professional CS2 match history (tier 1–3), covering **6,194 matches /
-12,882 played maps** across **492 teams** and **1,577 players**, from
+Source: professional CS2 match history (tier 1–3), covering **6,209 matches /
+13,308 played maps** across **494 teams** and **1,577 players**, from
 **Oct 25, 2023 to Dec 5, 2026**. Many more matches have a series result (and usually the
 lineups) but no per-map rows; counting those, there are 11,687 matches (from January
 2023), and the player ratings use all of them.
@@ -443,7 +443,7 @@ Worth being upfront about what this model can't do, not just what it can.
   symmetric. The model takes the first reading as a convention. A first fit got stuck in
   a worse local optimum with the picks reversed; fitting from several starting points
   fixed that.
-- **967 Bo3 matches with missing map rows** are left out of the veto model (the map
+- **974 Bo3 matches with missing map rows** are left out of the veto model (the map
   model still uses them).
 - **Tested but not adopted** (negative results, kept for transparency): recency-weighted
   training samples, wider Optuna search (100 trials), and Optuna-tuned CatBoost all

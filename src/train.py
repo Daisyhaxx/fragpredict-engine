@@ -128,7 +128,7 @@ class TrainConfig:
 # --------------------------------------------------------------------------- #
 def load_and_prepare(cfg: TrainConfig) -> pd.DataFrame:
     df = pd.read_parquet(cfg.features_path)
-    df = df.sort_values("datetime").reset_index(drop=True)
+    df = df.sort_values(["datetime", "match_id", "game_id"]).reset_index(drop=True)
 
     # Sadece pipeline.py'de gerçekten üretilen kolonları kullan (savunmacı kontrol)
     missing_num = [c for c in cfg.numeric_features if c not in df.columns]
@@ -166,14 +166,14 @@ def chronological_split(df: pd.DataFrame, cfg: TrainConfig):
 
 
 def firepower_fill_from_table(df: pd.DataFrame) -> dict[str, float]:
-    """Tahminde oyuncu verisi olmayan kadronun ADR/KAST formu: eğitim tablosundaki team1 ve team2
-    doldurma değerlerinin (kolon medyanı; medyanla doldurmak medyanı değiştirmez) ortalaması, iki
-    tarafa da aynı değer. Kaynakta team1 çoğunlukla güçlü taraf olduğu için iki medyan farklı
-    (ör. ADR 73,25 / 72,78); tahminde taraf başına değer kullanmak takım sırasını sonuca sokardı."""
+    """Tahminde oyuncu verisi olmayan kadronun ADR/KAST formu: bilinen (doldurulmamış: kadroda geçmişi
+    olan oyuncu var) değerlerin iki taraf birleşik medyanı -- pipeline.fill_perf_form'un verinin
+    sonunda vereceği değer, iki tarafa da aynı."""
     fill = {}
     for suffix in PERF_FORM_SUFFIXES:
-        a, b = f"team1_team{suffix}", f"team2_team{suffix}"
-        fill[a] = fill[b] = (float(df[a].median()) + float(df[b].median())) / 2
+        cols = {s: f"{s}_team{suffix}" for s in ("team1", "team2")}
+        known = pd.concat([df.loc[df[f"{s}_roster_avg_experience"] > 0, c] for s, c in cols.items()])
+        fill |= dict.fromkeys(cols.values(), float(known.median()))
     return fill
 
 

@@ -331,6 +331,7 @@ def load_period_inputs(processed_dir: Path, models_dir: Path, md: dict,
     harita modelinin q'su, veto feature'ları, maç seviyesi feature tablosu. Değerlendirme modelleri
     (yalnız train dönemiyle eğitilmiş) kullanılır."""
     from src.map_context import MapContext
+    from src.team_history import load_team_history
 
     with open(models_dir / "veto_model.json", encoding="utf-8") as f:
         vmd = json.load(f)
@@ -362,8 +363,9 @@ def load_period_inputs(processed_dir: Path, models_dir: Path, md: dict,
     veto["best_of"] = veto["best_of"].astype(int)
     y_all = (veto["score1"] > veto["score2"]).astype(float).to_numpy()
 
-    ctx = MapContext(maps)
-    ctx_rows = ctx.build(veto[["match_id", "datetime", "team1", "team2", "map_pool"]]
+    history = load_team_history(processed_dir)  # takım adı yerine geçmiş anahtarı
+    ctx = MapContext(history.rename(maps))
+    ctx_rows = ctx.build(history.rename(veto)[["match_id", "datetime", "team1", "team2", "map_pool"]]
                          .rename(columns={"match_id": "query_id"}))
     X_win = map_feature_rows(base, ctx_rows, md["feature_cols"], md.get("category_levels", {}))
     q_all = symmetric_proba(win_model, X_win).reshape(len(veto), POOL_SIZE)

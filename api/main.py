@@ -418,7 +418,8 @@ def _resolve_teams(predictor: Predictor, team1: str, team2: str) -> tuple[str, s
     """İstekteki adlar -> tahminde kullanılacak adlar ve yanıta eklenecek notlar. Bilinmeyen ad 400.
     Halefi olmayan ad aynen döner (tahmin, çözümleme yokken olduğuyla aynı)."""
     team1, team2 = team1.strip(), team2.strip()
-    unknown = [t for t in (team1, team2) if t not in predictor.known_teams]
+    # Eski yazımlar veride (known_teams) yok ama çözülüyor.
+    unknown = [t for t in (team1, team2) if t not in predictor.known_teams and not predictor.resolve_team(t).changed]
     if unknown:
         raise HTTPException(status_code=400, detail=f"Bilinmeyen takım: {', '.join(unknown)}. Takımlar listeden seçilmeli.")
     if team1 == team2:

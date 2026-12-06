@@ -78,7 +78,9 @@ def lineup_dict(df: pd.DataFrame) -> dict[tuple, tuple]:
 
 def map_results(maps: pd.DataFrame) -> dict[int, tuple[np.ndarray, np.ndarray]]:
     """match_id -> (team1'in harita galibiyetleri, round farkı çarpanı ln(1+|fark|)/ln 6), game_id
-    sırasıyla. Skoru eksik haritanın farkı 5 sayılır (çarpan 1)."""
+    sırasıyla. Skoru eksik haritanın farkı 5 sayılır (çarpan 1); galibi bilinmeyen harita alınmaz
+    (seri skorundan tamamlanır, bkz. match_games)."""
+    maps = maps[maps["team1_map_win"].notna()]
     mp = maps[["match_id", "game_id", "team1_map_win", "score1_game", "score2_game"]].sort_values(
         ["match_id", "game_id"], kind="mergesort")
     mid = mp["match_id"].to_numpy()
@@ -132,7 +134,7 @@ def match_games(match_id: int, win: float, s1: float, s2: float, r1: float, r2: 
     if s1 + s2 > 0:
         if s1 >= obs1 and s2 >= obs2:                            # harita tablosunda eksik haritalar
             games += [(1.0, 1.0)] * int(s1 - obs1) + [(0.0, 1.0)] * int(s2 - obs2)
-    elif not games:
+    elif not games and not math.isnan(win):  # 0-0 yazılmış maçın sonucu bilinmiyor
         games = [(win, 1.0)]
     return games
 
@@ -242,7 +244,7 @@ class PlayerRatingEngine:
                     x[1] += sb
                 # yedek takım adı Elo'su: ikili sonuç, K = team_k
                 e = 1.0 / (1.0 + 10 ** ((teb - tea) / 400.0))
-                d = cfg.team_k * (win[i] - e)
+                d = 0.0 if math.isnan(win[i]) else cfg.team_k * (win[i] - e)
                 tdelta[t1[i]] += d
                 tdelta[t2[i]] -= d
             # 4) uygula

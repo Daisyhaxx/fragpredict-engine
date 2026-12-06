@@ -21,19 +21,10 @@ Oyuncu puanı (diff_pg, src/player_rating.py): pipeline ve Predictor aynı motor
 aynı datetime'daki maçları tek grup olarak işler, yani T anındaki bir maç T'den önceki durumu görür
 -- aynı anda iki maçı olan takımda da. Bu yüzden puan için hiçbir satır dışarıda bırakılmaz.
 
-Bilinen fark (testlerin dışında tutulur):
-    - Aynı takımın aynı datetime'da iki maçı varsa (veride 9 çift) eğitim, ikinci maçın formuna /
-      serisine / H2H'sine birincinin sonucunu katabiliyor; tahmin sadece T'den öncesini görür. Bu
-      satırların form kolonları karşılaştırmadan ayrı tutulur (bkz. simultaneous_mask); puan
-      kolonları onlarda da birebir aynı olmalı.
-Ayrıca, testlerin dışında bırakılmayan ama bilinen iki durum:
-    - Oyuncu verisi olmayan kadronun doldurma değeri canlıda iki taraf için aynı (eğitimin team1 /
-      team2 medyanlarının ortalaması, model metadata'sında `firepower_fill`; sıradan bağımsızlık
-      için, bkz. predict.firepower_fill_values). Parite testleri eğitimin taraf başına değerleriyle
-      kurulan Predictor'ı kullanır (pr); canlı ayarlar ayrıca test edilir (pr_live).
-    - Aynı oyuncu ID'si aynı maçta iki takımda listelenmişse (veride 2 maç, 5 harita satırı)
-      eğitimde ikinci takımın formu o oyuncunun aynı maçtaki ADR'ını içeriyor (veri hatası,
-      eğitim tarafında sızıntı); tahmin bunu üretmez. Rastgele örneklemlere nadiren düşer.
+Aynı takımın aynı datetime'daki maçları (veride 9 (takım, an)) birbirini görmez: eğitim de tahmin gibi
+T'den öncesini okur. Oyuncu verisi olmayan kadronun ADR/KAST formu eğitimde T'den önceki değerlerin
+medyanı; canlıda aynı medyan, verinin sonu itibarıyla (metadata `firepower_fill`). Replay, Predictor'a T
+anındaki medyanı verir (perf_fill_at).
 
 Testler etiket (maç sonucu) kullanmaz, metrik hesaplamaz; test dönemindeki satırlara yalnız
 feature değerleri için bakar.
@@ -52,7 +43,6 @@ import logging
 import sys
 import time
 from concurrent.futures import ProcessPoolExecutor
-from functools import partial
 from pathlib import Path
 
 import numpy as np
@@ -62,14 +52,12 @@ ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
-from src.pipeline import PERF_STATS  # noqa: E402
+from src.pipeline import PERF_FORM_START, PERF_STATS  # noqa: E402
 
 PROCESSED = ROOT / "data" / "processed"
 MODELS = ROOT / "models"
 
 ATOL = 1e-9                   # "aynı" sayılan fark (float yuvarlaması)
-PG_COLS = ("diff_pg",)        # oyuncu puanı motorundan gelen model kolonları
-PERF_COLS = tuple(f"{s}_team_{x}_form" for s in ("team1", "team2") for x in PERF_STATS)
 DEFAULT_LINEUP_MIN = 4        # src/player_rating.PlayerRatingConfig.default_lineup_min
 
 
@@ -183,17 +171,17 @@ def select_cutoffs(feats: pd.DataFrame, matches: pd.DataFrame, lineups: dict, *,
     return sorted(pd.Timestamp(t) for t in chosen)
 
 
-def simultaneous_mask(rows: pd.DataFrame, matches: pd.DataFrame) -> pd.Series:
-    """Takımlardan birinin AYNI datetime'da başka bir maçı da var mı? (veride 9 çift; ör. FaZe Clan,
-    2026-04-05 11:00, iki farklı rakip). pipeline bu maçların formunu sırayla işliyor: ikinci maçın
-    formu, serisi, H2H'si birincinin sonucunu içerebiliyor. Tahmin yalnızca datetime < T'yi gördüğü
-    için bunu üretemez (üretmemeli de) -- bu satırların form kolonları karşılaştırmadan ayrı tutulur."""
-    long = pd.concat([matches[["match_id", "datetime", "team1"]].rename(columns={"team1": "team"}),
-                      matches[["match_id", "datetime", "team2"]].rename(columns={"team2": "team"})])
-    n = long.groupby(["team", "datetime"])["match_id"].nunique()
-    clash = set(n[n > 1].index)
-    return pd.Series([(t1, T) in clash or (t2, T) in clash
-                      for t1, t2, T in zip(rows["team1"], rows["team2"], rows["datetime"])], index=rows.index)
+def perf_fill_at(feats: pd.DataFrame, T) -> dict:
+    """Pipeline'ın T anındaki ADR/KAST formu doldurma değeri (fill_perf_form), eğitim tablosundan bağımsız
+    hesap: T'den önceki doldurulmamış değerlerin iki taraf birleşik medyanı."""
+    past = feats[feats["datetime"] < T]
+    fill = {}
+    for stat in PERF_STATS:
+        v = np.concatenate([past.loc[past[f"{s}_roster_avg_experience"] > 0, f"{s}_team_{stat}_form"].to_numpy()
+                            for s in ("team1", "team2")])
+        for s in ("team1", "team2"):
+            fill[f"{s}_team_{stat}_form"] = float(np.median(v)) if len(v) else PERF_FORM_START[stat]
+    return fill
 
 
 def row_flags(rows: pd.DataFrame, matches: pd.DataFrame, lineup_df: pd.DataFrame) -> pd.DataFrame:
@@ -217,8 +205,9 @@ def row_flags(rows: pd.DataFrame, matches: pd.DataFrame, lineup_df: pd.DataFrame
 # --------------------------------------------------------------------------- #
 # Replay
 # --------------------------------------------------------------------------- #
-def _records(pr, rows: pd.DataFrame, T: pd.Timestamp, lineups: dict, feature_row) -> list[dict]:
+def _records(pr, rows: pd.DataFrame, T: pd.Timestamp, lineups: dict, feature_row, feats: pd.DataFrame) -> list[dict]:
     recs = []
+    pr.firepower_fill = perf_fill_at(feats, T)
     for r in rows.itertuples(index=False):
         L = {r.team1: lineups.get((int(r.match_id), r.team1)), r.team2: lineups.get((int(r.match_id), r.team2))}
         X = feature_row(pr, r, T, L)
@@ -239,7 +228,7 @@ def _replay_cut_chunk(cutoffs, processed_dir, models_dir, make_predictor, featur
     for T in cutoffs:
         pr = make_predictor(maps[maps["datetime"] < T].reset_index(drop=True),
                             matches[matches["datetime"] < T].reset_index(drop=True), models_dir)
-        recs += _records(pr, feats[feats["datetime"] == T], T, lineups, feature_row)
+        recs += _records(pr, feats[feats["datetime"] == T], T, lineups, feature_row, feats)
     return recs
 
 
@@ -257,11 +246,11 @@ def replay_cut(cutoffs, make_predictor, feature_row, *, workers: int = 1,
     return pd.DataFrame(recs)
 
 
-def replay_asof(pr, rows: pd.DataFrame, lineups: dict, feature_row) -> pd.DataFrame:
+def replay_asof(pr, rows: pd.DataFrame, lineups: dict, feature_row, feats: pd.DataFrame) -> pd.DataFrame:
     """Tek (tüm veriyle kurulmuş) Predictor, her satır kendi T anı itibarıyla."""
     recs = []
     for T, g in rows.groupby("datetime", sort=True):
-        recs += _records(pr, g, T, lineups, feature_row)
+        recs += _records(pr, g, T, lineups, feature_row, feats)
     return pd.DataFrame(recs)
 
 
@@ -279,10 +268,9 @@ def parity_table(rep: pd.DataFrame, feats: pd.DataFrame, cols: list[str]) -> pd.
 # --------------------------------------------------------------------------- #
 # Predictor adaptörleri
 # --------------------------------------------------------------------------- #
-def make_predictor(maps_cut, matches_cut, models_dir, firepower_fill=None):
+def make_predictor(maps_cut, matches_cut, models_dir):
     from src.predict import PredictConfig, Predictor
-    return Predictor(PredictConfig(models_dir=models_dir, firepower_fill=firepower_fill),
-                     maps=maps_cut, matches=matches_cut)
+    return Predictor(PredictConfig(models_dir=models_dir), maps=maps_cut, matches=matches_cut)
 
 
 def feature_row(pr, r, T, lineups):
@@ -294,13 +282,6 @@ def feature_row(pr, r, T, lineups):
 def feature_row_default_roster(pr, r, T, lineups):
     """Canlı tahmin gibi: kadro verilmez, takımın en az 4 id'li son kadrosu varsayılır."""
     return pr._build_feature_rows(r.team1, r.team2, [r.map_name], r.tier, r.bestOf, match_datetime=T)
-
-
-def training_firepower_fill(feats: pd.DataFrame) -> dict:
-    """Eğitim tablosunun oyuncu performansı doldurma değerleri (kolon medyanı). Medyanla doldurmak
-    medyanı değiştirmediği için doldurulmuş kolondan okunabilir. Modelin bir parçası sayılır:
-    cut modunda kesilmiş verinin medyanı değil, modelin eğitildiği değer kullanılır."""
-    return {c: float(feats[c].median()) for c in PERF_COLS}
 
 
 # --------------------------------------------------------------------------- #
@@ -319,9 +300,8 @@ def _setup():
         numeric = md["numeric_features"]
         cutoffs = select_cutoffs(feats, matches, lineups, n_random=24, n_targeted=6, n_busy=1, seed=1)
         rows = feats[feats["datetime"].isin(cutoffs)]
-        # pr: parite testleri -- eğitim tablosunun taraf başına doldurma değerleriyle
-        # pr_live: canlıdaki gibi varsayılan ayarlar (doldurma metadata'dan, iki tarafa aynı)
-        pr = make_predictor(maps, matches, MODELS, firepower_fill=training_firepower_fill(feats))
+        # pr: parite testleri (doldurma değeri T anındaki medyan); pr_live: canlıdaki gibi (metadata'dan)
+        pr = make_predictor(maps, matches, MODELS)
         pr_live = make_predictor(maps, matches, MODELS)
         _CACHE.update(maps=maps, matches=matches, feats=feats, lineup_df=lineup_df, lineups=lineups, md=md,
                       numeric=numeric, cutoffs=cutoffs, rows=rows, pr=pr, pr_live=pr_live)
@@ -331,10 +311,6 @@ def _setup():
 def _assert_parity(tab: pd.DataFrame) -> None:
     bad = tab[tab["max_abs"] > ATOL]
     assert bad.empty, "eğitim/tahmin farkı:\n" + bad.to_string()
-
-
-def _without_simultaneous(rep: pd.DataFrame, matches: pd.DataFrame) -> pd.DataFrame:
-    return rep[~simultaneous_mask(rep, matches)]
 
 
 def test_feature_set():
@@ -388,13 +364,11 @@ def test_pg_engine_asof_equals_run():
 
 def test_asof_parity():
     """Tüm veriyle kurulan Predictor, her maçı kendi anı itibarıyla: bütün feature'lar eğitimle aynı.
-    Aynı anda iki maçı olan takımların satırlarında da puan kolonları aynı."""
+    Aynı anda iki maçı olan takımların satırları dahil."""
     c = _setup()
-    rep = replay_asof(c["pr"], c["rows"], c["lineups"], feature_row)
-    sim = simultaneous_mask(rep, c["matches"])
-    assert len(rep) == len(c["rows"]) and int((~sim).sum()) >= 100
-    _assert_parity(parity_table(rep[~sim], c["feats"], c["numeric"]))
-    _assert_parity(parity_table(rep, c["feats"], list(PG_COLS)))
+    rep = replay_asof(c["pr"], c["rows"], c["lineups"], feature_row, c["feats"])
+    assert len(rep) == len(c["rows"]) >= 100
+    _assert_parity(parity_table(rep, c["feats"], c["numeric"]))
     m = rep.merge(c["feats"][["game_id", "map_name", "tier", "bestOf"]], on="game_id", suffixes=("", "_t"))
     for col, train_col in (("serve_map_name", "map_name_t"), ("serve_tier", "tier"), ("serve_bestOf", "bestOf")):
         assert (m[col] == m[train_col].astype(str)).all(), col
@@ -404,13 +378,11 @@ def test_cut_parity():
     """Asıl şart: Predictor sadece T'den önceki veriyle kurulur. Bütün feature'lar eğitimle aynı;
     ayrıca tüm veriyle kurulmuş Predictor'ın T anı sorgusuyla da aynı (T'den sonrası sızmıyor)."""
     c = _setup()
-    fill = training_firepower_fill(c["feats"])
     cutoffs = c["cutoffs"][::6][:5]
-    rep = replay_cut(cutoffs, partial(make_predictor, firepower_fill=fill), feature_row)
+    rep = replay_cut(cutoffs, make_predictor, feature_row)
     assert len(rep) > 0
-    _assert_parity(parity_table(_without_simultaneous(rep, c["matches"]), c["feats"], c["numeric"]))
-    _assert_parity(parity_table(rep, c["feats"], list(PG_COLS)))
-    asof = replay_asof(c["pr"], c["rows"][c["rows"]["datetime"].isin(cutoffs)], c["lineups"], feature_row)
+    _assert_parity(parity_table(rep, c["feats"], c["numeric"]))
+    asof = replay_asof(c["pr"], c["rows"][c["rows"]["datetime"].isin(cutoffs)], c["lineups"], feature_row, c["feats"])
     a, b = rep.set_index("game_id").sort_index(), asof.set_index("game_id").sort_index()
     for col in (f"serve_{x}" for x in c["numeric"]):
         assert np.allclose(a[col], b[col], rtol=0, atol=ATOL), col
@@ -425,9 +397,8 @@ def test_pg_fallback_parity():
              for m, t, u in zip(f["match_id"], f["team1"], f["team2"])]
     rows = f[np.array(empty)]
     assert len(rows) >= 100, len(rows)
-    rep = replay_asof(c["pr"], rows, c["lineups"], feature_row)
-    _assert_parity(parity_table(rep, f, list(PG_COLS)))
-    _assert_parity(parity_table(_without_simultaneous(rep, c["matches"]), f, c["numeric"]))
+    rep = replay_asof(c["pr"], rows, c["lineups"], feature_row, f)
+    _assert_parity(parity_table(rep, f, c["numeric"]))
 
 
 def test_series_context_cut_equals_asof():
@@ -439,10 +410,10 @@ def test_series_context_cut_equals_asof():
     full = c["pr"].map_context
     pool = c["pr"].veto_pool
     for T in c["cutoffs"][::12][:3]:
-        rows = c["rows"][c["rows"]["datetime"] == T].drop_duplicates("match_id")
+        rows = c["pr"].history.rename(c["rows"][c["rows"]["datetime"] == T].drop_duplicates("match_id"))
         q = pd.DataFrame({"query_id": np.arange(len(rows)), "datetime": T, "team1": rows["team1"].to_numpy(),
                           "team2": rows["team2"].to_numpy(), "map_pool": [pool] * len(rows)})
-        cut = MapContext(c["maps"][c["maps"]["datetime"] < T]).build(q)
+        cut = MapContext(c["pr"].history.rename(c["maps"][c["maps"]["datetime"] < T])).build(q)
         pd.testing.assert_frame_equal(cut, full.build(q), check_exact=False, rtol=0, atol=ATOL)
 
 
@@ -451,46 +422,42 @@ def test_map_context_matches_training():
     pipeline'dan (eğitim) aynı geliyor."""
     from src.map_context import check_consistency
     c = _setup()
-    assert check_consistency(c["pr"].map_context, c["feats"], n=2000) <= ATOL
+    assert check_consistency(c["pr"].map_context, c["pr"].history.rename(c["feats"]), n=2000) <= ATOL
 
 
-def test_pg_after_simultaneous_matches():
-    """Aynı anda iki maç oynayan takımın (veride 9 (takım, an)) bir SONRAKİ maçı: puan iki maçın
-    güncellemesini de içermeli (motor aynı andaki maçları tek grup olarak işler)."""
+def test_simultaneous_matches():
+    """Aynı anda iki maç oynayan takımların (veride 9 (takım, an)) o maçları ve bir SONRAKİ maçı: bütün
+    feature'lar eğitimle aynı (aynı andaki maçlar birbirini görmez, sonraki maç ikisini de görür)."""
     c = _setup()
-    long = pd.concat([c["matches"][["match_id", "datetime", "team1"]].rename(columns={"team1": "team"}),
-                      c["matches"][["match_id", "datetime", "team2"]].rename(columns={"team2": "team"})])
+    matches, keyed = (c["pr"].history.rename(c[x]) for x in ("matches", "feats"))  # takım = geçmiş anahtarı
+    long = pd.concat([matches[["match_id", "datetime", s]].rename(columns={s: "team"}) for s in ("team1", "team2")])
     n = long.groupby(["team", "datetime"])["match_id"].nunique()
     feats = c["feats"]
-    nxt = []
+    parts = []
     for team, T0 in n[n > 1].index:
-        later = feats[((feats["team1"] == team) | (feats["team2"] == team)) & (feats["datetime"] > T0)]
-        if len(later):
-            nxt.append(later[later["datetime"] == later["datetime"].min()])
-    rows = pd.concat(nxt).drop_duplicates("game_id")
-    rows = rows[~simultaneous_mask(rows, c["matches"])]
-    assert len(rows) >= 5
-    _assert_parity(parity_table(replay_asof(c["pr"], rows, c["lineups"], feature_row), feats, c["numeric"]))
+        mine = feats[((keyed["team1"] == team) | (keyed["team2"] == team)).to_numpy()]
+        later = mine[mine["datetime"] > T0]
+        parts += [mine[mine["datetime"] == T0], later[later["datetime"] == later["datetime"].min()]]
+    rows = pd.concat(parts).drop_duplicates("game_id")
+    assert len(rows) >= 10
+    _assert_parity(parity_table(replay_asof(c["pr"], rows, c["lineups"], feature_row, feats), feats, c["numeric"]))
 
 
 def test_firepower_fill_matches_training():
-    """Doldurma değerleri: predict.training_firepower_medians eğitim tablosunun taraf başına
-    medyanlarıyla birebir aynı; model metadata'sındaki `firepower_fill` (train.py yazar) iki tarafa
-    da bunların ortalaması ve canlı Predictor onu kullanıyor."""
-    from src.pipeline import build_player_match_agg
-    from src.predict import PredictConfig, training_firepower_medians
+    """Doldurma: eğitim tablosunda geçmişi olan oyuncusu bulunmayan her taraf, o andan önceki medyanı
+    taşıyor; metadata'daki `firepower_fill` aynı medyan (verinin sonu) ve canlı Predictor onu kullanıyor."""
     c = _setup()
-    expected = training_firepower_fill(c["feats"])
-    got = training_firepower_medians(c["maps"], build_player_match_agg(c["maps"]), PredictConfig().player_form_window)
-    for k, v in expected.items():
-        assert abs(got[k] - v) <= ATOL, (k, got[k], v)
+    f = c["feats"]
+    n = 0
+    for s in ("team1", "team2"):
+        for r in f[f[f"{s}_roster_avg_experience"] == 0].to_dict("records"):
+            fill = perf_fill_at(f, r["datetime"])
+            for stat in PERF_STATS:
+                assert abs(r[f"{s}_team_{stat}_form"] - fill[f"{s}_team_{stat}_form"]) <= ATOL, (r["game_id"], s, stat)
+            n += 1
+    assert n >= 100
     meta = c["md"]["firepower_fill"]
-    assert set(meta) == set(PERF_COLS), sorted(meta)
-    live = c["pr_live"].firepower_fill
-    assert live == meta
-    for stat in PERF_STATS:
-        a, b = f"team1_team_{stat}_form", f"team2_team_{stat}_form"
-        assert meta[a] == meta[b] and abs(meta[a] - (expected[a] + expected[b]) / 2) <= ATOL, stat
+    assert meta == perf_fill_at(f, pd.Timestamp.max) == c["pr_live"].firepower_fill
 
 
 def _players_with_form(maps: pd.DataFrame, T) -> set:
@@ -683,7 +650,7 @@ def test_series_dependence_serving():
 
 TESTS = (test_feature_set, test_lineup_table_matches_map_rows, test_firepower_fill_matches_training,
          test_pg_engine_asof_equals_run, test_live_defaults, test_order_invariance_and_fallbacks,
-         test_asof_parity, test_cut_parity, test_pg_fallback_parity, test_pg_after_simultaneous_matches,
+         test_asof_parity, test_cut_parity, test_pg_fallback_parity, test_simultaneous_matches,
          test_series_context_cut_equals_asof, test_map_context_matches_training,
          test_series_dependence_math, test_series_dependence_serving)
 
@@ -706,25 +673,18 @@ def report(mode: str, workers: int, save: Path | None, n_random: int, n_targeted
     for label, fn in (("gerçek kadro", feature_row), ("varsayılan kadro (canlı)", feature_row_default_roster)):
         t0 = time.time()
         if mode == "cut":
-            fill = training_firepower_fill(feats)
-            rep = replay_cut(cutoffs, partial(make_predictor, firepower_fill=fill), fn, workers=workers)
+            rep = replay_cut(cutoffs, make_predictor, fn, workers=workers)
         else:
-            rep = replay_asof(make_predictor(maps, matches, MODELS, firepower_fill=training_firepower_fill(feats)),
-                              rows, lineups, fn)
+            rep = replay_asof(make_predictor(maps, matches, MODELS), rows, lineups, fn, feats)
         out[label] = rep
-        sim = simultaneous_mask(rep, matches)
         tab = parity_table(rep, feats, numeric)
-        tab_ex = parity_table(rep[~sim], feats, numeric)
-        print(f"\n=== {label}: replay {time.time() - t0:.0f} sn | {len(rep)} satır, aynı anda iki maçı olan takım: "
-              f"{int(sim.sum())} satır")
-        both = tab.join(tab_ex, rsuffix="_excl_simultaneous")
-        print(both[both[["max_abs", "max_abs_excl_simultaneous"]].max(axis=1) > ATOL].round(6).to_string()
-              or "bütün feature'lar aynı")
-        print("farksız feature sayısı:", int((tab_ex["max_abs"] <= ATOL).sum()), "/", len(tab_ex))
+        print(f"\n=== {label}: replay {time.time() - t0:.0f} sn | {len(rep)} satır")
+        print(tab[tab["max_abs"] > ATOL].round(6).to_string() or "bütün feature'lar aynı")
+        print("farksız feature sayısı:", int((tab["max_abs"] <= ATOL).sum()), "/", len(tab))
         if fn is feature_row_default_roster:
             flags = row_flags(rep, matches, lineup_df)
             changed = (flags["team1_lineup_changed"] | flags["team2_lineup_changed"]).to_numpy()
-            ok = ~changed & ~sim.to_numpy()
+            ok = ~changed
             print(f"kadrosu varsayılan kadroyla aynı satırlar ({int(ok.sum())}): fark >ATOL olan feature'lar:",
                   list(parity_table(rep[ok], feats, numeric).query("max_abs > @ATOL").index) or "yok")
             print(f"kadrosu farklı satırlar ({int(changed.sum())}): bu fark bilgi eksikliği, sapma değil "

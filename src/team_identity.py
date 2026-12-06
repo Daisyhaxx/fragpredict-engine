@@ -30,6 +30,10 @@ Kural (deterministik; yalnız maç tablosu ve kadro tablosu, model ya da özelli
             Birden çok aday varsa çekirdeği İLK alan (eşitlikte ortak oyuncu, sonra maç sayısı, sonra ad).
     Zincir  Halef de devredilmişse izlenir (A -> B -> C); döngüye karşı korunur.
 
+Yazım   Yalnız yazımı değişen adlar ("BetBoom Team" -> "BETBOOM TEAM") veri temizliğinde birleştirilir
+(eda_cleaning.unify_team_spellings); eski yazım veride kalmadığı için maç tablosundaki ham adlardan
+(team1_raw / team2_raw) devir tablosuna eklenir ve güncel yazıma çözülür.
+
 Eşiklerin gerekçesi ve yanlış pozitif örnekleri: experiments/phase4_names/ (denetim raporu).
 
 Çözümleme yalnızca TAHMİNDE kullanılacak adı değiştirir: halefi olmayan ad aynen döner, tahmin
@@ -64,7 +68,7 @@ class Succession:
     new_first_core_match: pd.Timestamp
     shared_players: int          # son kadrodan halefe geçen en çok oyuncu (tek maçta)
     core_matches: int            # halefin çekirdekle oynadığı maç sayısı
-    core: tuple                  # eski adın son kadrosu (oyuncu id'leri)
+    core: tuple                  # eski adın son kadrosu (oyuncu id'leri); boşsa yalnız yazım farkı
 
 
 @dataclass(frozen=True)
@@ -85,6 +89,9 @@ class Resolution:
             return ""
         parts = []
         for s in self.chain:
+            if not s.core:
+                parts.append(f"'{s.old}' yazımı yerine '{s.new}' kullanılıyor")
+                continue
             parts.append(f"'{s.old}' son maçını {s.old_last_match.date()} tarihinde oynadı; son kadrosunun "
                          f"{s.shared_players} oyuncusu {s.new_first_core_match.date()} tarihinden beri "
                          f"'{s.new}' adıyla oynuyor")
@@ -122,6 +129,21 @@ def _team_long(matches: pd.DataFrame, lineups: dict) -> pd.DataFrame:
     long = long.sort_values(["datetime", "match_id", "team"], kind="mergesort").reset_index(drop=True)
     long["players"] = [frozenset(lineups.get((int(mid), t), ())) for mid, t in zip(long["match_id"], long["team"])]
     return long
+
+
+def _spelling_changes(matches: pd.DataFrame) -> list[Succession]:
+    """Temizlikte birleştirilen eski yazımlar (ham adı güncel adından farklı olan maçlar)."""
+    if "team1_raw" not in matches.columns:
+        return []
+    long = pd.concat([matches[["datetime", s, f"{s}_raw"]].set_axis(["datetime", "team", "raw"], axis=1)
+                      for s in ("team1", "team2")], ignore_index=True)
+    out = []
+    for (new, old), g in long[long["raw"] != long["team"]].groupby(["team", "raw"]):
+        last = g["datetime"].max()
+        since = long.loc[(long["raw"] == new) & (long["datetime"] >= last), "datetime"]
+        out.append(Succession(old=old, new=new, old_last_match=last, new_first_core_match=since.min(),
+                              shared_players=0, core_matches=len(since), core=()))
+    return out
 
 
 def find_successions(matches: pd.DataFrame, lineups: dict,
@@ -201,4 +223,7 @@ def find_successions(matches: pd.DataFrame, lineups: dict,
             first, _, _, other, n_core, shared = min(cands)
             successions[team] = Succession(old=team, new=other, old_last_match=n_last, new_first_core_match=first,
                                            shared_players=shared, core_matches=n_core, core=tuple(sorted(core)))
+    for s in _spelling_changes(matches):
+        successions[s.old] = s
+        last_match[s.old] = s.old_last_match
     return TeamIdentity(successions=successions, last_match=last_match, cfg=cfg)

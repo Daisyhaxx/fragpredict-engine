@@ -63,7 +63,6 @@ import pandas as pd
 
 from src.map_context import MapContext
 from src.pipeline import (
-    PERF_STATS,
     add_diff_features,
     add_h2h,
     add_player_rolling_form,
@@ -76,10 +75,12 @@ from src.pipeline import (
     build_team_match_long,
     build_team_roster_long,
     fill_missing_features,
+    labeled_maps,
 )
 from src.player_rating import PlayerRatingEngine, load_match_lineups
 from src.series import MAP_STATE_COLS, series_for_lineup, series_from_maps, series_sigma
 from src.symmetry import symmetric_proba
+from src.team_history import TeamHistory
 from src.team_identity import Resolution, find_successions
 from src.veto import (N_PICKS, POOL_SIZE, VetoModel, build_feature_tensor, lineup_set_probs, mask_of,
                       most_likely_lineup)
@@ -106,54 +107,12 @@ class PredictConfig:
     # Arayüzün takım listesi: verideki son maçtan geriye bu kadar gün içinde en az bir maça
     # çıkmış takımlar. Tahmin yine verideki her takım için yapılabilir.
     active_team_window_days: int = 120
-    # Oyuncu verisi olmayan takımın ADR/KAST formu (kolon adı -> değer). None: model metadata'sı
-    # (train.py "firepower_fill" yazar; iki taraf için aynı değer). Eski metadata'da yoksa veriden
-    # (firepower_fill_values). Veriyi kesip geçmişi yeniden oynatan testler eğitim tablosunun taraf
-    # başına medyanlarını verir.
-    firepower_fill: dict | None = None
 
 
 # Henüz oynanmamış (tahmin edilen) maçın geçmiş tablolarına eklenen geçici satırının kimliği.
 # Gerçek match_id'ler pozitif.
 PENDING_MATCH_ID = -1
 TEAM_SIDE_COLS = ("match_id", "datetime", "team_name", "opponent_name", "match_win")
-
-
-def training_firepower_medians(maps: pd.DataFrame, player_match: pd.DataFrame, window: int) -> dict:
-    """Eğitim tablosunun oyuncu performansı doldurma değerleri: harita satırları üzerinden kolon
-    medyanı (pipeline.fill_missing_features), team1 ve team2 için AYRI. Birleştirme
-    pipeline.assemble_match_level_features'takinin aynısı: takımın o maçtaki oyuncularının rolling
-    formu, (match_id, team_id) ile harita satırına. tests/test_train_serve_parity.py
-    features_engineered.parquet ile birebir aynı olduğunu kontrol ediyor."""
-    team_fp = aggregate_team_firepower(add_player_rolling_form(player_match, window))
-    fill = {}
-    for side in ("team1", "team2"):
-        vals = maps[["match_id", f"{side}_id"]].merge(
-            team_fp, left_on=["match_id", f"{side}_id"], right_on=["match_id", "team_id"], how="left")
-        for stat in PERF_STATS:
-            fill[f"{side}_team_{stat}_form"] = float(vals[f"team_{stat}_form"].median())
-    return fill
-
-
-def firepower_fill_values(maps: pd.DataFrame, player_match: pd.DataFrame, window: int) -> dict:
-    """Tahminde oyuncu verisi olmayan kadronun ADR/KAST formu: iki tarafa da AYNI değer,
-    eğitimdeki team1 ve team2 medyanlarının ortalaması (training_firepower_medians). Normalde model
-    metadata'sından okunur (train.firepower_fill_from_table, aynı değer); bu fonksiyon metadata'sında
-    değer olmayan eski modeller için.
-
-    Eğitim tablosu her kolonu kendi medyanıyla doldurur ve kaynakta team1 çoğunlukla güçlü taraf
-    olduğu için iki medyan farklı (ADR 73,25 / 72,78). Tahminde bunu aynen kullanmak takım sırasını
-    sonuca sokar: aynı takım team1'de yazılınca 73,25, team2'de yazılınca 72,78 alır, X(B,A) ile
-    X(A,B)'nin aynası ayrışır ve P(A,B) + P(B,A) = 1 bozulur (gözlenen 1,0023). Model ayna
-    satırlarla eğitildiği için her slot iki değeri de gördü; ortalama ikisinin arasında kalır.
-    Bedeli: oyuncu geçmişi olmayan satırlarda (eğitimde %1,7 / %3,5) eğitim değerinden en çok
-    0,24 ADR / 0,19 KAST sapma."""
-    med = training_firepower_medians(maps, player_match, window)
-    fill = {}
-    for stat in PERF_STATS:
-        v = (med[f"team1_team_{stat}_form"] + med[f"team2_team_{stat}_form"]) / 2
-        fill[f"team1_team_{stat}_form"] = fill[f"team2_team_{stat}_form"] = v
-    return fill
 
 
 def compute_active_map_pool(maps: pd.DataFrame, window_days: int, min_plays: int) -> tuple[set, pd.Timestamp]:
@@ -260,7 +219,11 @@ class Predictor:
 
         # Takım-maç geçmişi (form, rest_days, streak, H2H)
         team_long = build_team_match_long(matches).sort_values(["team_name", "datetime"])
-        self._team_rows = {t: g[list(TEAM_SIDE_COLS)] for t, g in team_long.groupby("team_name", sort=False)}
+        # Takım düzeyindeki geçmiş, ad yerine geçmiş anahtarıyla (src/team_history.py)
+        self.history = TeamHistory().run(matches, lineups)
+        key_maps = self.history.rename(maps)
+        key_long = build_team_match_long(self.history.rename(matches)).sort_values(["team_name", "datetime"])
+        self._team_rows = {k: g[list(TEAM_SIDE_COLS)] for k, g in key_long.groupby("team_name", sort=False)}
 
         # Oyuncu puanları (diff_pg): pipeline'ın kullandığı motor, aynı girdiler
         self.ratings = PlayerRatingEngine()
@@ -270,32 +233,32 @@ class Predictor:
         player_match = build_player_match_agg(maps)
         self._player_rows = dict(tuple(player_match.groupby("player_id", sort=False)))
         roster_long = build_team_roster_long(maps)
-        self._roster_rows = dict(tuple(roster_long.groupby("team_name", sort=False)))
-        self.firepower_fill = self.cfg.firepower_fill or self.metadata.get("firepower_fill")
-        if self.firepower_fill is None:
-            logger.warning("Model metadata'sında firepower_fill yok (eski model) -> doldurma değeri veriden hesaplanıyor.")
-            self.firepower_fill = firepower_fill_values(maps, player_match, self.cfg.player_form_window)
+        self._roster_rows = dict(tuple(roster_long.groupby("team_name", sort=False)))  # ad -> (yalnız "verisi var mı")
+        self._key_roster_rows = dict(tuple(build_team_roster_long(key_maps).groupby("team_name", sort=False)))
+        # Oyuncu verisi olmayan takımın ADR/KAST formu (kolon adı -> değer; train.py yazar)
+        self.firepower_fill = self.metadata["firepower_fill"]
 
         # Harita durumu (map_elo / map_win_rate / map_experience): hem kazanma modelinin harita
         # feature'ları hem seri tahminindeki veto feature'ları buradan
-        self.map_context = MapContext(maps)
+        self.map_context = MapContext(key_maps)
+        played = labeled_maps(maps)
 
         # Varsayılan maç zamanı: verideki son maçtan hemen sonra (bkz. _resolve_match_datetime)
         self.data_as_of = max(maps["datetime"].max(), matches["datetime"].max())
         self.default_match_datetime = self.data_as_of + pd.Timedelta(seconds=1)
         # Kadro verilmezse varsayılan (bkz. default_lineup), verinin sonu itibarıyla
-        self.latest_roster = {t: list(lu) for t in self._team_rows
+        self.known_teams = set(team_long["team_name"])
+        self.latest_roster = {t: list(lu) for t in self.known_teams
                               if (lu := self.default_lineup(t, self.default_match_datetime)) is not None}
 
-        self.known_teams = set(self._team_rows)
-        self.known_maps = set(maps["map_name"].unique())
+        self.known_maps = set(played["map_name"].unique())
         teams_without_maps = len(self.known_teams - set(self._roster_rows))
         logger.info("%d benzersiz takım (%d tanesinin harita/oyuncu verisi yok; %d tanesinin en az 4 oyunculu "
                     "bilinen kadrosu yok), %d benzersiz harita geçmişte bulundu.", len(self.known_teams),
                     teams_without_maps, len(self.known_teams - set(self.latest_roster)), len(self.known_maps))
 
         self.active_maps, self.map_pool_as_of = compute_active_map_pool(
-            maps, self.cfg.active_pool_window_days, self.cfg.active_pool_min_plays)
+            played, self.cfg.active_pool_window_days, self.cfg.active_pool_min_plays)
         if not self.active_maps:
             logger.warning("Son %d günde yeterince oynanan harita yok -> aktif havuz yerine tüm haritalar kullanılacak.",
                            self.cfg.active_pool_window_days)
@@ -315,7 +278,7 @@ class Predictor:
                     len(self.active_teams), len(self.known_teams), self.cfg.active_team_window_days,
                     len(self.active_teams - set(self._roster_rows)))
 
-        self.veto_pool = veto_pool(maps, self.active_maps, self.cfg.active_pool_window_days)
+        self.veto_pool = veto_pool(played, self.active_maps, self.cfg.active_pool_window_days)
 
         # Takım kimliği devri (src/team_identity.py): artık kullanılmayan ad -> çekirdeğinin güncel adı.
         # Tahmin fonksiyonları adı OLDUĞU GİBİ kullanır; çözümleme çağıranın işi (API, panel).
@@ -351,11 +314,19 @@ class Predictor:
         kuralı, `ph2_final_serve`). Yoksa None."""
         return self.ratings.default_lineup(team, int(pd.Timestamp(T).as_unit("ns").value))
 
-    def _team_side(self, team: str, opponent: str, T: pd.Timestamp, lineup) -> dict:
-        """Takımın form / rest_days / streak / oyuncu puanı / firepower / roster_overlap değerleri."""
-        hist = self._team_rows.get(team)
+    def history_keys(self, team1: str, team2: str, T: pd.Timestamp, rosters: dict | None = None) -> tuple[str, str]:
+        """İki tarafın geçmiş anahtarı (src/team_history.py); kadro verilmezse varsayılan kadroyla."""
+        lu = [r if (r := (rosters or {}).get(t)) is not None else self.default_lineup(t, T) for t in (team1, team2)]
+        return self.history.pair(team1, lu[0], team2, lu[1], T)
+
+    def _team_side(self, team: str, opponent: str, T: pd.Timestamp, lineup, key: str | None = None) -> dict:
+        """Takımın form / rest_days / streak / oyuncu puanı / firepower / roster_overlap değerleri.
+        key: takımın geçmiş anahtarı (verilmezse history_keys)."""
+        if key is None:
+            key = self.history_keys(team, opponent, T, {team: lineup})[0]
+        hist = self._team_rows.get(key)
         hist = hist[hist["datetime"] < T] if hist is not None else hist
-        pending = pd.DataFrame({"match_id": [PENDING_MATCH_ID], "datetime": [T], "team_name": [team],
+        pending = pd.DataFrame({"match_id": [PENDING_MATCH_ID], "datetime": [T], "team_name": [key],
                                 "opponent_name": [opponent], "match_win": [np.nan]})
         frame = pending if hist is None or hist.empty else pd.concat([hist, pending], ignore_index=True)
         frame = add_streak(add_rest_days(add_team_form(frame, self.cfg.form_windows)))
@@ -369,12 +340,12 @@ class Predictor:
         # Oyuncu puanı: kadro yoksa (verilmedi ve en az 4 oyunculu kadrosu bilinmiyor) takım adı Elo'su
         out["pg"] = self.ratings.team_value(team, lineup, T)["pg"]
 
-        rost = self._roster_rows.get(team)
+        rost = self._key_roster_rows.get(key)
         rost = rost[rost["datetime"] < T] if rost is not None else rost
         if lineup is None and rost is not None and len(rost):
             lineup = rost["roster_set"].iloc[-1]  # varsayılan kadro yok: harita satırlı son maçtaki kadro
         out |= self._firepower(lineup, T)
-        out["roster_overlap_prev"] = self._roster_overlap(team, rost, lineup, T)
+        out["roster_overlap_prev"] = self._roster_overlap(key, rost, lineup, T)
         return out
 
     def _firepower(self, lineup, T: pd.Timestamp) -> dict:
@@ -405,7 +376,7 @@ class Predictor:
         return np.nan if value is None else float(value)
 
     def _h2h(self, team: str, opponent: str, T: pd.Timestamp) -> dict:
-        """team'in opponent'a karşı geçmişi (pipeline: add_h2h)."""
+        """team'in opponent'a karşı geçmişi (pipeline: add_h2h); ikisi de geçmiş anahtarı."""
         hist = self._team_rows.get(team)
         hist = hist[(hist["opponent_name"] == opponent) & (hist["datetime"] < T)] if hist is not None else hist
         pending = pd.DataFrame({"match_id": [PENDING_MATCH_ID], "datetime": [T], "team_name": [team],
@@ -441,16 +412,17 @@ class Predictor:
                         default_lineup varsayılır (en az 4 oyuncusu bilinen son kadro)."""
         T = self.default_match_datetime if match_datetime is None else pd.Timestamp(match_datetime)
         rosters = rosters or {}
+        key1, key2 = self.history_keys(team1, team2, T, rosters)
         raw = {}
-        for side, team, opponent in (("team1", team1, team2), ("team2", team2, team1)):
-            for k, v in self._team_side(team, opponent, T, rosters.get(team)).items():
+        for side, team, opponent, key in (("team1", team1, team2, key1), ("team2", team2, team1, key2)):
+            for k, v in self._team_side(team, opponent, T, rosters.get(team), key).items():
                 raw[f"{side}_{k}"] = v
-        for k, v in self._h2h(team1, team2, T).items():
+        for k, v in self._h2h(key1, key2, T).items():
             raw[f"team1_{k}"] = v  # H2H team1 perspektifinden (bkz. src/symmetry.py)
 
         rows = pd.DataFrame([raw] * len(map_names))
-        for side, team in (("team1", team1), ("team2", team2)):
-            state = self.map_context.team_map_state([team] * len(map_names), list(map_names), T)
+        for side, key in (("team1", key1), ("team2", key2)):
+            state = self.map_context.team_map_state([key] * len(map_names), list(map_names), T)
             for c in MAP_STATE_COLS:
                 rows[f"{side}_{c}"] = state[c].to_numpy()
         rows = add_diff_features(fill_missing_features(rows, self.cfg.global_prior_win_rate, self.firepower_fill))
@@ -549,7 +521,8 @@ class Predictor:
         # Sorgu anı maç zamanı (varsayılan: son maçtan hemen sonrası -> geçmişin tamamı dahil),
         # kazanma modelinin feature'larıyla aynı an.
         T = self._resolve_match_datetime(match_datetime)
-        query = pd.DataFrame([{"query_id": 0, "datetime": T, "team1": team1, "team2": team2, "map_pool": pool}])
+        key1, key2 = self.history_keys(team1, team2, T, rosters)
+        query = pd.DataFrame([{"query_id": 0, "datetime": T, "team1": key1, "team2": key2, "map_pool": pool}])
         ctx_rows = self.map_context.build(query)
         X_veto, names = build_feature_tensor(ctx_rows, np.array([0]), self.veto_model.alpha)
         names = list(names[0])
@@ -638,6 +611,9 @@ def main() -> None:
     args = parse_args()
     cfg = PredictConfig(processed_dir=args.processed_dir, models_dir=args.models_dir)
     predictor = Predictor(cfg)
+    for side in ("team1", "team2"):  # eski yazım ("BetBoom Team") soğuk başlangıca düşmesin
+        if getattr(args, side) not in predictor.known_teams:
+            setattr(args, side, predictor.resolve_team(getattr(args, side)).resolved)
     if args.map_name is None:
         lineup = [m for m in args.maps.split(",") if m.strip()] if args.maps else None
         try:

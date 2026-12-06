@@ -44,6 +44,7 @@ from src.pipeline import (
     add_map_advantage,
     add_map_elo,
     build_team_map_match_agg,
+    labeled_maps,
 )
 
 logger = logging.getLogger("map_context")
@@ -59,7 +60,7 @@ class MapContext:
     sorgularına harita başına bağlam üretir."""
 
     def __init__(self, maps: pd.DataFrame):
-        maps = maps.copy()
+        maps = labeled_maps(maps)
         maps["datetime"] = pd.to_datetime(maps["datetime"])
         self.map_names = sorted(maps["map_name"].unique())
         self._build_map_state(maps)
@@ -75,13 +76,15 @@ class MapContext:
         önceki son satırın maç sonrası durumudur -- pipeline'daki shift(1) mantığının aynısı."""
         tml = add_map_elo(add_map_advantage(build_team_map_match_agg(maps)))
         expected = 1.0 / (1.0 + 10 ** ((tml["opponent_map_elo"] - tml["map_elo"]) / 400.0))
-        tml["post_map_elo"] = tml["map_elo"] + ELO_K_FACTOR * (tml["map_win"] - expected)
-        tml = tml.sort_values(["team_name", "map_name", "datetime"])
+        tml = tml.sort_values(["team_name", "map_name", "datetime", "match_id"])
+        # Aynı anda iki maç: ikisinin güncellemesi de maç sonrası duruma dahil (pipeline._replay_elo)
+        delta = ELO_K_FACTOR * (tml["map_win"] - expected)
+        tml["post_map_elo"] = tml["map_elo"] + delta.groupby([tml["team_name"], tml["map_name"], tml["datetime"]]).transform("sum")
         grp = tml.groupby(["team_name", "map_name"])["map_win"]
         tml["post_n"] = grp.cumcount() + 1
         tml["post_wins"] = grp.cumsum()
         self._state = tml[["team_name", "map_name", "datetime", "post_map_elo", "post_n", "post_wins"]] \
-            .sort_values("datetime").reset_index(drop=True)
+            .sort_values("datetime", kind="stable").reset_index(drop=True)
         self.team_map_long = tml  # check_consistency için
 
     def _state_asof(self, keys: pd.DataFrame) -> pd.DataFrame:

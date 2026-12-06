@@ -610,6 +610,7 @@ def load_split_bounds(models_dir: Path) -> tuple[pd.Timestamp, pd.Timestamp]:
 
 def load_veto_dataset(cfg: VetoConfig):
     from src.map_context import MapContext
+    from src.team_history import load_team_history
 
     maps = pd.read_parquet(cfg.processed_dir / "maps_clean.parquet")
     veto = pd.read_parquet(cfg.processed_dir / "match_veto.parquet")
@@ -619,8 +620,9 @@ def load_veto_dataset(cfg: VetoConfig):
     veto["map_order"] = veto["map_order"].map(list)
     veto["map_pool"] = veto["map_pool"].map(list)
 
-    ctx = MapContext(maps)
-    ctx_rows = ctx.build(veto[["match_id", "datetime", "team1", "team2", "map_pool"]]
+    history = load_team_history(cfg.processed_dir)  # takım adı yerine geçmiş anahtarı
+    ctx = MapContext(history.rename(maps))
+    ctx_rows = ctx.build(history.rename(veto)[["match_id", "datetime", "team1", "team2", "map_pool"]]
                          .rename(columns={"match_id": "query_id"}))
     return veto.reset_index(drop=True), ctx_rows, ctx
 

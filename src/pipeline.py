@@ -39,12 +39,14 @@ from __future__ import annotations
 import argparse
 import logging
 from dataclasses import dataclass
+from itertools import groupby
 from pathlib import Path
 
 import numpy as np
 import pandas as pd
 
 from src.player_rating import add_player_ratings, load_match_lineups
+from src.team_history import TeamHistory
 
 logging.basicConfig(
     level=logging.INFO,
@@ -63,6 +65,7 @@ REST_DAYS_CAP = 60.0        # rest_days üst sınırı; geçmişi olmayan takım
 ROSTER_OVERLAP_FILL = 3.0   # önceki maç kadrosu bilinmiyorsa roster_overlap_prev
 PERF_FORM_SUFFIXES = ("_adr_form", "_kast_form")
 PERF_STATS = ("adr", "kast")
+PERF_FORM_START = {"adr": 73.0, "kast": 70.0}  # verinin ilk anı: doldurulacak değer için henüz geçmiş yok
 
 
 def _elo_expected(r_self: float, r_opp: float) -> float:
@@ -80,7 +83,54 @@ class FeatureConfig:
 
 
 # --------------------------------------------------------------------------- #
-# Yardımcı: match_id seviyesinde uzun (long) format inşası
+# Yardımcılar
+# --------------------------------------------------------------------------- #
+def labeled_maps(maps: pd.DataFrame) -> pd.DataFrame:
+    """maps_clean'in adı ve galibi bilinen satırları: eğitim satırları, harita Elo'su, harita deneyimi,
+    veto. Kalan satırlar yalnız oyuncu formu, kadro ve oyuncu puanında kullanılır."""
+    out = maps[maps["map_name"].notna() & maps["team1_map_win"].notna()].reset_index(drop=True)
+    return out.assign(team1_map_win=out["team1_map_win"].astype(int))
+
+
+def _prior_mean(s: pd.Series, window: int | None = None) -> pd.Series:
+    """Her satır için, ondan ÖNCEKİ bilinen son `window` değerin (None: hepsinin) ortalaması. Boş değer
+    (istatistiği olmayan harita, sonucu bilinmeyen seri) pencerede yer kaplamaz."""
+    known = s.dropna()
+    roll = known.expanding(min_periods=1) if window is None else known.rolling(window, min_periods=1)
+    return roll.mean().reindex(s.index).ffill().shift(1)
+
+
+def _before_simultaneous(df: pd.DataFrame, keys: list[str], cols: list[str]) -> pd.DataFrame:
+    """Aynı anda (datetime) birden çok maçı olan takımın/oyuncunun satırları birbirinin sonucunu
+    görmesin: hepsi o andaki ilk satırın (maç öncesi) değerini alır. df keys + datetime sıralı olmalı."""
+    first = ~df.duplicated(keys + ["datetime"]).to_numpy()
+    pos = np.maximum.accumulate(np.where(first, np.arange(len(df)), 0))
+    for c in cols:
+        df[c] = df[c].to_numpy()[pos]
+    return df
+
+
+def _replay_elo(games: list[tuple], k_factor: float, initial_elo: float) -> tuple[list[float], list[float]]:
+    """games: kronolojik (datetime, anahtar, rakip anahtarı, sonuç). Maç öncesi Elo'lar. Aynı andaki
+    maçlar önceki durumu okur, güncellemeler birlikte uygulanır; sonucu bilinmeyen maç güncellemez."""
+    elo: dict = {}
+    pre_self, pre_opp = [], []
+    for _, group in groupby(games, key=lambda g: g[0]):
+        updates = []
+        for _, key, opp, won in group:
+            r, o = elo.get(key, initial_elo), elo.get(opp, initial_elo)
+            pre_self.append(r)
+            pre_opp.append(o)
+            if not np.isnan(won):
+                e = _elo_expected(r, o)
+                updates += [(key, k_factor * (won - e)), (opp, k_factor * ((1 - won) - (1 - e)))]
+        for key, d in updates:
+            elo[key] = elo.get(key, initial_elo) + d
+    return pre_self, pre_opp
+
+
+# --------------------------------------------------------------------------- #
+# match_id seviyesinde uzun (long) format inşası
 # --------------------------------------------------------------------------- #
 def build_team_match_long(matches: pd.DataFrame) -> pd.DataFrame:
     """Her maç için iki perspektif satırı üretir (team1 açısından, team2 açısından).
@@ -104,7 +154,7 @@ def build_team_match_long(matches: pd.DataFrame) -> pd.DataFrame:
     b = b[["match_id", "datetime", "tier", "team_id", "opponent_id", "team_name", "opponent_name", "match_win"]]
 
     long_df = pd.concat([a, b], ignore_index=True)
-    return long_df.sort_values(["team_name", "datetime"]).reset_index(drop=True)
+    return long_df.sort_values(["team_name", "datetime", "match_id"]).reset_index(drop=True)
 
 
 def build_team_map_match_agg(maps: pd.DataFrame) -> pd.DataFrame:
@@ -131,7 +181,7 @@ def build_team_map_match_agg(maps: pd.DataFrame) -> pd.DataFrame:
     if before != len(long_df):
         logger.warning("Aynı maç içinde tekrar oynanan harita(lar) nedeniyle %d satır birleştirildi.", before - len(long_df))
 
-    return long_df.sort_values(["team_name", "map_name", "datetime"]).reset_index(drop=True)
+    return long_df.sort_values(["team_name", "map_name", "datetime", "match_id"]).reset_index(drop=True)
 
 
 def build_player_match_agg(maps: pd.DataFrame) -> pd.DataFrame:
@@ -160,7 +210,7 @@ def build_player_match_agg(maps: pd.DataFrame) -> pd.DataFrame:
         long_df.groupby(["match_id", "datetime", "team_id", "player_id"], as_index=False)
         .agg(adr=("adr", "mean"), kast=("kast", "mean"))
     )
-    return match_level.sort_values(["player_id", "datetime"]).reset_index(drop=True)
+    return match_level.sort_values(["player_id", "datetime", "match_id", "team_id"]).reset_index(drop=True)
 
 
 # --------------------------------------------------------------------------- #
@@ -170,14 +220,12 @@ def add_team_form(team_long: pd.DataFrame, windows: tuple) -> pd.DataFrame:
     """Son w maçtaki galibiyet oranı (form_last{w}). Eski form_last10 ve form_career (kariyer
     boyu oran) Faz 3'te çıkarıldı: L1 her walk-forward bloğunda attı, puanla aynı bilgiyi
     taşıyorlardı."""
-    team_long = team_long.sort_values(["team_name", "datetime"]).copy()
+    team_long = team_long.sort_values(["team_name", "datetime", "match_id"]).copy()
     grp = team_long.groupby("team_name")["match_win"]
     for w in windows:
-        # shift(1): mevcut maçın SONUCUNU dahil etmeden, ondan önceki w maça bakar
-        team_long[f"form_last{w}"] = grp.transform(
-            lambda s: s.shift(1).rolling(window=w, min_periods=1).mean()
-        )
-    return team_long
+        # mevcut maçın SONUCUNU dahil etmeden, ondan önceki w maça bakar
+        team_long[f"form_last{w}"] = grp.transform(lambda s: _prior_mean(s, w))
+    return _before_simultaneous(team_long, ["team_name"], [f"form_last{w}" for w in windows])
 
 
 # --------------------------------------------------------------------------- #
@@ -187,12 +235,12 @@ def add_map_advantage(team_map_long: pd.DataFrame) -> pd.DataFrame:
     """map_experience: takımın o haritada daha önce oynadığı maç sayısı. Haritadaki galibiyet
     oranı (map_win_rate) Faz 3'te modelden çıkarıldı (takımın genel gücünün üstüne bir şey
     eklemiyordu); veto modelinin kullandığı oran src/map_context.py'de ayrıca hesaplanıyor."""
-    team_map_long = team_map_long.sort_values(["team_name", "map_name", "datetime"]).copy()
+    team_map_long = team_map_long.sort_values(["team_name", "map_name", "datetime", "match_id"]).copy()
     grp = team_map_long.groupby(["team_name", "map_name"])["map_win"]
     team_map_long["map_experience"] = grp.transform(
         lambda s: s.shift(1).expanding(min_periods=1).count()
     )
-    return team_map_long
+    return _before_simultaneous(team_map_long, ["team_name", "map_name"], ["map_experience"])
 
 
 # --------------------------------------------------------------------------- #
@@ -214,26 +262,11 @@ def add_map_elo(team_map_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
     satıra (team1 perspektifi) indirgeyip, döngüde HER İKİ takımı birlikte
     güncelliyoruz; ayna satırlar döngüden SONRA, ayrıca üretiliyor.
     """
-    single_side = team_map_long.drop_duplicates(subset=["match_id", "map_name"]).sort_values("datetime")
-
-    elo: dict[tuple[str, str], float] = {}  # (team_name, map_name) -> rating
-    pre_elo_self: list[float] = []
-    pre_elo_opp: list[float] = []
-
-    for row in single_side.itertuples(index=False):
-        key_self = (row.team_name, row.map_name)
-        key_opp = (row.opponent_name, row.map_name)
-        r_self = elo.get(key_self, initial_elo)
-        r_opp = elo.get(key_opp, initial_elo)
-
-        pre_elo_self.append(r_self)
-        pre_elo_opp.append(r_opp)
-
-        expected_self = _elo_expected(r_self, r_opp)
-        actual_self = float(row.map_win)
-
-        elo[key_self] = r_self + k_factor * (actual_self - expected_self)
-        elo[key_opp] = r_opp + k_factor * ((1 - actual_self) - (1 - expected_self))
+    single_side = team_map_long.drop_duplicates(subset=["match_id", "map_name"]).sort_values(
+        ["datetime", "match_id", "map_name"])
+    pre_elo_self, pre_elo_opp = _replay_elo(
+        [(r.datetime, (r.team_name, r.map_name), (r.opponent_name, r.map_name), float(r.map_win))
+         for r in single_side.itertuples(index=False)], k_factor, initial_elo)
 
     single_side = single_side.copy()
     single_side["map_elo"] = pre_elo_self
@@ -270,10 +303,10 @@ def compute_current_map_elo(team_map_long: pd.DataFrame) -> pd.DataFrame:
 def add_h2h(team_long: pd.DataFrame) -> pd.DataFrame:
     """Rakibe karşı geçmiş galibiyet oranı. (Karşılaşma sayısı h2h_matches_played, ayna eğitimli
     LR'da ağırlığı tam sıfır olduğu için Faz 3'te çıkarıldı.)"""
-    team_long = team_long.sort_values(["team_name", "opponent_name", "datetime"]).copy()
+    team_long = team_long.sort_values(["team_name", "opponent_name", "datetime", "match_id"]).copy()
     grp = team_long.groupby(["team_name", "opponent_name"])["match_win"]
-    team_long["h2h_win_rate"] = grp.transform(lambda s: s.shift(1).expanding(min_periods=1).mean())
-    return team_long
+    team_long["h2h_win_rate"] = grp.transform(_prior_mean)
+    return _before_simultaneous(team_long, ["team_name", "opponent_name"], ["h2h_win_rate"])
 
 
 # --------------------------------------------------------------------------- #
@@ -288,9 +321,8 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
     Faz 3'ten beri kazanma modelinin özelliği değil (yerine oyuncu puanı, src/player_rating.py);
     src/series.py'nin "yalnız Elo" karşılaştırması için üretiliyor.
 
-    Aynı datetime'da başlayan maçlar match_id sırasıyla işlenir (kararlı sıralama). Eskiden
-    sıralama kararsızdı: işlenme sırası girdinin uzunluğuna göre değiştiği için yeni veri
-    eklenince ya da veri kesilince geçmiş Elo kayıyordu (en çok ~13 puan).
+    Aynı datetime'da başlayan maçlar birbirinin sonucunu görmez (bkz. _replay_elo); sonuç satır
+    sırasından bağımsız.
     """
     # Her maçı bir kez işleyeceğiz (iki perspektif satırından sadece team1 tarafını
     # kullanmak yeterli -- team2'nin güncellemesi de aynı döngüde yapılacak).
@@ -301,30 +333,14 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
         [["match_id", "datetime", "team_name", "opponent_name", "match_win"]]
     )
 
-    elo: dict[str, float] = {}
-    pre_match_elo_self: list[float] = []
-    pre_match_elo_opp: list[float] = []
-
-    for row in matches.itertuples(index=False):
-        r_self = elo.get(row.team_name, initial_elo)
-        r_opp = elo.get(row.opponent_name, initial_elo)
-
-        pre_match_elo_self.append(r_self)
-        pre_match_elo_opp.append(r_opp)
-
-        expected_self = _elo_expected(r_self, r_opp)
-        actual_self = float(row.match_win)
-
-        elo[row.team_name] = r_self + k_factor * (actual_self - expected_self)
-        elo[row.opponent_name] = r_opp + k_factor * ((1 - actual_self) - (1 - expected_self))
+    pre_match_elo_self, pre_match_elo_opp = _replay_elo(
+        [(r.datetime, r.team_name, r.opponent_name, float(r.match_win)) for r in matches.itertuples(index=False)],
+        k_factor, initial_elo)
 
     matches = matches.copy()
     matches["elo_self"] = pre_match_elo_self
     matches["elo_opp"] = pre_match_elo_opp
-    # İşlenme sırası. Aynı datetime'daki maçlar match_id sırasıyla işleniyor; bir
-    # takım aynı anda iki maç oynadıysa ikincinin Elo'su birincinin sonucunu içerir. "Son maç
-    # sonrası" Elo (compute_current_team_state) SON İŞLENEN maçtan okunmalı ki iki güncelleme de
-    # dahil olsun. Feature değerlerini değiştirmez.
+    # İşlenme sırası (compute_current_team_state son maçı buna göre seçer). Feature değerlerini değiştirmez.
     matches["elo_seq"] = np.arange(len(matches))
 
     # team1 perspektifinden hesapladık; team2 perspektifi için ayna (mirror) satırlar üretiyoruz
@@ -346,14 +362,14 @@ def add_elo_ratings(team_long: pd.DataFrame, k_factor: float = ELO_K_FACTOR, ini
 # Feature 6: Rest Days (son maçtan bu yana kaç gün geçti -- yorgunluk/maç trafiği)
 # --------------------------------------------------------------------------- #
 def add_rest_days(team_long: pd.DataFrame, cap_days: float = REST_DAYS_CAP) -> pd.DataFrame:
-    team_long = team_long.sort_values(["team_name", "datetime"]).copy()
+    team_long = team_long.sort_values(["team_name", "datetime", "match_id"]).copy()
     grp = team_long.groupby("team_name")["datetime"]
     prev_datetime = grp.shift(1)
     rest = (team_long["datetime"] - prev_datetime).dt.total_seconds() / 86400.0
     # İlk maç (geçmişi yok) ya da çok uzun aralar (sezon arası) -> cap_days ile sınırla,
     # aksi halde outlier'lar modelin bu feature'a aşırı ağırlık vermesine yol açabilir.
     team_long["rest_days"] = rest.clip(upper=cap_days).fillna(cap_days)
-    return team_long
+    return _before_simultaneous(team_long, ["team_name"], ["rest_days"])
 
 
 # --------------------------------------------------------------------------- #
@@ -367,18 +383,18 @@ def _streak_from_results(results: pd.Series) -> pd.Series:
         streaks.append(current)
         if won == 1:
             current = current + 1 if current >= 0 else 1
-        else:
+        elif won == 0:  # sonucu bilinmeyen seri (NaN) seriyi değiştirmez
             current = current - 1 if current <= 0 else -1
     return pd.Series(streaks, index=results.index)
 
 
 def add_streak(team_long: pd.DataFrame) -> pd.DataFrame:
-    team_long = team_long.sort_values(["team_name", "datetime"]).copy()
+    team_long = team_long.sort_values(["team_name", "datetime", "match_id"]).copy()
     # DİKKAT: _streak_from_results, her satır için ÖNCE o ana kadarki seriyi kaydedip
     # SONRA güncelliyor -- yani fonksiyonun kendisi zaten "bu maçtan önceki seri"
     # mantığını taşıyor. Üstüne ekstra shift(1) uygulamak ÇİFTE kaydırma hatası olurdu.
     team_long["streak"] = team_long.groupby("team_name")["match_win"].transform(_streak_from_results)
-    return team_long
+    return _before_simultaneous(team_long, ["team_name"], ["streak"])
 
 
 def _next_streak(current: float, won: int) -> float:
@@ -430,15 +446,16 @@ def build_team_roster_long(maps: pd.DataFrame) -> pd.DataFrame:
             lambda r: frozenset(p for p in r if pd.notna(p)), axis=1
         )
         rows.append(sub[["match_id", "datetime", "team_name", "roster_set"]])
-    return pd.concat(rows, ignore_index=True).sort_values(["team_name", "datetime"])
+    return pd.concat(rows, ignore_index=True).sort_values(["team_name", "datetime", "match_id"])
 
 
 def add_roster_overlap(roster_long: pd.DataFrame) -> pd.DataFrame:
     """roster_long'un her satırına, takımın BİR ÖNCEKİ maçındaki kadroyla kaç oyuncunun ORTAK
     olduğunu (0-5) ekler. predict.py henüz oynanmamış maçı sona bir satır olarak ekleyip aynı
     fonksiyonu çağırır."""
-    roster_long = roster_long.sort_values(["team_name", "datetime"]).copy()
+    roster_long = roster_long.sort_values(["team_name", "datetime", "match_id"]).copy()
     roster_long["prev_roster_set"] = roster_long.groupby("team_name")["roster_set"].shift(1)
+    roster_long = _before_simultaneous(roster_long, ["team_name"], ["prev_roster_set"])
 
     def _overlap(row):
         if pd.isna(row["prev_roster_set"]):
@@ -460,13 +477,11 @@ def add_roster_stability(maps: pd.DataFrame) -> pd.DataFrame:
 # Feature 4: Player Firepower (rolling avg ADR/KAST per player, shifted)
 # --------------------------------------------------------------------------- #
 def add_player_rolling_form(player_match: pd.DataFrame, window: int) -> pd.DataFrame:
-    player_match = player_match.sort_values(["player_id", "datetime"]).copy()
+    player_match = player_match.sort_values(["player_id", "datetime", "match_id", "team_id"]).copy()
     grp = player_match.groupby("player_id")
     for col in PERF_STATS:
-        player_match[f"{col}_roll"] = grp[col].transform(
-            lambda s: s.shift(1).rolling(window=window, min_periods=1).mean()
-        )
-    return player_match
+        player_match[f"{col}_roll"] = grp[col].transform(lambda s: _prior_mean(s, window))
+    return _before_simultaneous(player_match, ["player_id"], [f"{c}_roll" for c in PERF_STATS])
 
 
 def aggregate_team_firepower(player_match_with_roll: pd.DataFrame) -> pd.DataFrame:
@@ -554,14 +569,29 @@ def attach_map_features(maps: pd.DataFrame, match_features: pd.DataFrame, team_m
     return add_diff_features(df)
 
 
+def fill_perf_form(df: pd.DataFrame) -> None:
+    """Eksik ADR/KAST formunu, o satırın anından kesin önceki bilinen değerlerin medyanıyla doldurur
+    (df yerinde değişir). Tüm verinin medyanı geleceği (ve test dönemini) geçmişe sızdırırdı; taraf
+    başına ayrı medyan da takım sırasını sonuca sokardı."""
+    for stat in PERF_STATS:
+        cols = [f"{s}_team_{stat}_form" for s in ("team1", "team2")]
+        known = pd.concat([df[["datetime", c]].set_axis(["datetime", "v"], axis=1) for c in cols]).dropna()
+        known = known.sort_values("datetime", kind="stable")
+        times, values = known["datetime"].to_numpy(), known["v"].to_numpy(float)
+        for T in df.loc[df[cols].isna().any(axis=1), "datetime"].unique():
+            past = values[:np.searchsorted(times, np.datetime64(T), "left")]
+            at = df["datetime"] == T
+            df.loc[at, cols] = df.loc[at, cols].fillna(float(np.median(past)) if len(past) else PERF_FORM_START[stat])
+
+
 def fill_missing_features(df: pd.DataFrame, global_prior_win_rate: float,
                           perf_fill: dict | None = None) -> pd.DataFrame:
     """Geçmişi olmayan takım/eşleşme/oyuncu için eksik değerleri doldurur (df yerinde değişir).
 
     perf_fill: oyuncu performansı kolonlarının (ADR/KAST formu) doldurma değerleri.
-    Verilmezse kolonun kendi medyanı -- eğitim tablosu böyle doldurulur. predict.py tek satırlık
-    tahmin için model metadata'sındaki sabit değerleri verir (train.py yazar; yoksa satır kendi
-    medyanını alırdı)."""
+    Verilmezse (eğitim tablosu) satırın anından ÖNCEKİ bilinen değerlerin iki taraf birleşik medyanı
+    (fill_perf_form). predict.py model metadata'sındaki değeri verir: aynı medyan, verinin sonu
+    itibarıyla (train.firepower_fill_from_table)."""
     # Eksik geçmiş -> global prior ile doldur (soğuk başlangıç / yeni takım problemi)
     fill_cols = [c for c in df.columns if c.endswith(("_win_rate", "form_last5"))]
     for c in fill_cols:
@@ -572,9 +602,11 @@ def fill_missing_features(df: pd.DataFrame, global_prior_win_rate: float,
         df[c] = df[c].fillna(0)
 
     # Oyuncu performans feature'ları için lig ortalaması ile doldurma (soğuk başlangıç)
-    perf_cols = [c for c in df.columns if c.endswith(PERF_FORM_SUFFIXES)]
-    for c in perf_cols:
-        df[c] = df[c].fillna(df[c].median() if perf_fill is None else perf_fill[c])
+    if perf_fill is None:
+        fill_perf_form(df)
+    else:
+        for c in (c for c in df.columns if c.endswith(PERF_FORM_SUFFIXES)):
+            df[c] = df[c].fillna(perf_fill[c])
 
     # Yeni takım (hiç Elo geçmişi yok) -> başlangıç Elo'su (1500)
     # Roster overlap eksikse (takımın ilk maçı) -> "tam yeni kadro" varsayımı yerine
@@ -614,7 +646,7 @@ def add_diff_features(df: pd.DataFrame) -> pd.DataFrame:
 # --------------------------------------------------------------------------- #
 def run(cfg: FeatureConfig) -> pd.DataFrame:
     logger.info("Temiz veri okunuyor: %s", cfg.processed_dir)
-    maps = pd.read_parquet(cfg.processed_dir / "maps_clean.parquet")
+    maps = pd.read_parquet(cfg.processed_dir / "maps_clean.parquet")  # eğitim satırları: labeled_maps(maps)
     matches = pd.read_parquet(cfg.processed_dir / "matches_summary.parquet")
     lineups = load_match_lineups(cfg.processed_dir / "match_lineups.parquet")
 
@@ -622,6 +654,13 @@ def run(cfg: FeatureConfig) -> pd.DataFrame:
     player_strength, _ = add_player_ratings(matches, maps, lineups)
     logger.info("PG: %d (maç, takım) satırı; kadrosu bilinmeyen (takım adı Elo'suna düşen) taraf: %.1f%%",
                 len(player_strength), 100 * (player_strength["pg_known"] == 0).mean())
+
+    # Buradan sonrası takım adı yerine geçmiş anahtarıyla (ad devri / kadro kopması, src/team_history.py);
+    # görünen adlar en sonda geri konur
+    history = TeamHistory().run(matches, lineups)
+    names = maps.set_index("game_id")[["team1", "team2"]]
+    matches, maps = history.rename(matches), history.rename(maps)
+    player_strength = history.rename(player_strength, ("team_name",))
 
     logger.info("Team-match long format inşa ediliyor...")
     team_long = build_team_match_long(matches)
@@ -632,7 +671,8 @@ def run(cfg: FeatureConfig) -> pd.DataFrame:
     team_long = add_streak(team_long)
 
     logger.info("Team-map long format inşa ediliyor (Map Advantage)...")
-    team_map_long = build_team_map_match_agg(maps)
+    played = labeled_maps(maps)
+    team_map_long = build_team_map_match_agg(played)
     team_map_long = add_map_advantage(team_map_long)
     team_map_long = add_map_elo(team_map_long)
 
@@ -649,7 +689,9 @@ def run(cfg: FeatureConfig) -> pd.DataFrame:
                                                    player_strength)
 
     logger.info("Feature'lar harita-seviyesi tabloya yayılıyor...")
-    final_df = attach_map_features(maps, match_features, team_map_long, cfg)
+    final_df = attach_map_features(played, match_features, team_map_long, cfg)
+    for side in ("team1", "team2"):
+        final_df[side] = final_df["game_id"].map(names[side])
 
     logger.info("Final feature tablosu: %d satır, %d kolon", *final_df.shape)
 

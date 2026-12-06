@@ -119,8 +119,8 @@ neleri yapamadığına dair dürüst bir tartışma için aşağıdaki
 
 ## Veri
 
-Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **6.194 maç / 12.882 oynanan
-harita**, **492 takım** ve **1.577 oyuncu**, **25 Ekim 2023 – 5 Aralık 2026**
+Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **6.209 maç / 13.308 oynanan
+harita**, **494 takım** ve **1.577 oyuncu**, **25 Ekim 2023 – 5 Aralık 2026**
 aralığında. Çok daha fazla maçın seri sonucu (ve çoğunlukla kadroları) var ama harita
 satırları yok; bunlarla birlikte 11.687 maç ediyor (Ocak 2023'ten itibaren) ve oyuncu
 puanları hepsini kullanıyor.
@@ -452,7 +452,7 @@ Modelin ne yapamadığını da açıkça söylemekte fayda var, sadece ne yaptı
   aynı derecede uyuyor, çünkü olabilirlik simetrik. Model ilk yorumu kural olarak
   alıyor. İlk eğitim, pick'lerin ters olduğu daha kötü bir yerel optimumda takılmıştı;
   birkaç farklı başlangıç noktasından eğitmek bunu düzeltti.
-- **Harita satırları eksik 967 Bo3 maçı** veto modelinden çıkarıldı (harita modeli
+- **Harita satırları eksik 974 Bo3 maçı** veto modelinden çıkarıldı (harita modeli
   onları kullanmaya devam ediyor).
 - **Test edildi ama benimsenmedi** (negatif sonuçlar, şeffaflık için burada
   tutuluyor): yakınlık-ağırlıklı eğitim örnekleri, daha geniş Optuna araması
