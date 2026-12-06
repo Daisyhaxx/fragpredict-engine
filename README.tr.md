@@ -119,10 +119,10 @@ neleri yapamadığına dair dürüst bir tartışma için aşağıdaki
 
 ## Veri
 
-Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **6.008 maç / 12.479 oynanan
-harita**, **488 takım** ve **1.569 oyuncu**, **25 Ekim 2023 – 7 Kasım 2026**
+Kaynak: profesyonel CS2 maç geçmişi (tier 1-3), **6.194 maç / 12.882 oynanan
+harita**, **492 takım** ve **1.577 oyuncu**, **25 Ekim 2023 – 5 Aralık 2026**
 aralığında. Çok daha fazla maçın seri sonucu (ve çoğunlukla kadroları) var ama harita
-satırları yok; bunlarla birlikte 11.426 maç ediyor (Ocak 2023'ten itibaren) ve oyuncu
+satırları yok; bunlarla birlikte 11.687 maç ediyor (Ocak 2023'ten itibaren) ve oyuncu
 puanları hepsini kullanıyor.
 
 Ham CSV'ler repoda, `data/raw/` altında bulunuyor (CC BY-SA 4.0, bkz.
