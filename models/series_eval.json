@@ -302,51 +302,51 @@
   },
   "test": {
     "from": "2026-05-28 20:00:00",
-    "to": "2026-12-05 14:25:00",
+    "to": "2026-12-12 15:00:00",
     "win_model": "Logistic Regression",
     "bo3": {
-      "n": 1001,
-      "team1_win_rate": 0.5365,
+      "n": 1038,
+      "team1_win_rate": 0.5385,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6278,
-          "brier": 0.2199,
-          "roc_auc": 0.6925,
-          "accuracy": 0.6284
+          "log_loss": 0.6296,
+          "brier": 0.2205,
+          "roc_auc": 0.6906,
+          "accuracy": 0.6281
         },
         "veto_x_map_model_re_mp": {
-          "log_loss": 0.6271,
-          "brier": 0.2196,
-          "roc_auc": 0.6925,
-          "accuracy": 0.6284
+          "log_loss": 0.6287,
+          "brier": 0.2202,
+          "roc_auc": 0.6906,
+          "accuracy": 0.6281
         },
         "equal_map_weights": {
-          "log_loss": 0.6266,
-          "brier": 0.2196,
-          "roc_auc": 0.6922,
-          "accuracy": 0.6254
+          "log_loss": 0.6282,
+          "brier": 0.2201,
+          "roc_auc": 0.6905,
+          "accuracy": 0.6262
         },
         "elo_only": {
-          "log_loss": 0.6545,
-          "brier": 0.2307,
-          "roc_auc": 0.659,
-          "accuracy": 0.6224
+          "log_loss": 0.6543,
+          "brier": 0.2306,
+          "roc_auc": 0.6587,
+          "accuracy": 0.6233
         }
       },
       "log_loss_diff_vs_model": {
         "equal_map_weights": {
           "mean": -0.0013,
           "ci95": [
-            -0.0033,
-            0.0008
+            -0.0034,
+            0.0006
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         },
         "elo_only": {
-          "mean": 0.0267,
+          "mean": 0.0247,
           "ci95": [
-            0.0141,
-            0.0387
+            0.0124,
+            0.0362
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         }
@@ -354,134 +354,134 @@
       "re_mp_vs_independent": {
         "sigma": 0.657,
         "win_log_loss_diff": {
-          "mean": -0.0007,
+          "mean": -0.0008,
           "ci95": [
             -0.0025,
-            0.0009
+            0.0008
           ],
           "note": "negatif = seri etkisi daha iyi"
         },
-        "mean_abs_dp": 0.00967,
-        "max_abs_dp": 0.017953232202919667,
+        "mean_abs_dp": 0.00966,
+        "max_abs_dp": 0.01795323215648076,
         "score_log_loss_diff": {
-          "mean": -0.0022,
+          "mean": -0.0026,
           "ci95": [
-            -0.0075,
-            0.0031
+            -0.0081,
+            0.0028
           ],
           "note": "negatif = seri etkisi daha iyi"
         }
       },
       "oracle_subset": {
-        "n": 763,
+        "n": 798,
         "metrics": {
           "veto_x_map_model": {
-            "log_loss": 0.6315,
-            "brier": 0.2216,
-            "roc_auc": 0.686,
-            "accuracy": 0.6199
+            "log_loss": 0.632,
+            "brier": 0.2217,
+            "roc_auc": 0.685,
+            "accuracy": 0.619
           },
           "oracle_known_maps": {
-            "log_loss": 0.6303,
-            "brier": 0.221,
-            "roc_auc": 0.688,
-            "accuracy": 0.6186
+            "log_loss": 0.631,
+            "brier": 0.2212,
+            "roc_auc": 0.6865,
+            "accuracy": 0.6203
           },
           "equal_map_weights": {
-            "log_loss": 0.6296,
-            "brier": 0.2209,
-            "roc_auc": 0.6862,
-            "accuracy": 0.6173
+            "log_loss": 0.6299,
+            "brier": 0.221,
+            "roc_auc": 0.6855,
+            "accuracy": 0.6178
           }
         },
-        "median_abs_shift_pp": 0.97,
-        "favorite_flips_pct": 1.97
+        "median_abs_shift_pp": 0.96,
+        "favorite_flips_pct": 2.13
       },
       "score_log_loss": {
-        "veto_x_map_model": 1.3008,
-        "equal_map_weights": 1.2991,
-        "veto_x_map_model_re_mp": 1.2985
+        "veto_x_map_model": 1.3032,
+        "equal_map_weights": 1.3014,
+        "veto_x_map_model_re_mp": 1.3007
       },
       "score_predicted_vs_observed": {
         "0-2": {
-          "predicted": 0.2329,
-          "predicted_re_mp": 0.2523,
-          "observed": 0.2448
+          "predicted": 0.2316,
+          "predicted_re_mp": 0.251,
+          "observed": 0.2466
         },
         "1-2": {
-          "predicted": 0.2191,
-          "predicted_re_mp": 0.2021,
-          "observed": 0.2188
+          "predicted": 0.2185,
+          "predicted_re_mp": 0.2017,
+          "observed": 0.2148
         },
         "2-0": {
-          "predicted": 0.3026,
-          "predicted_re_mp": 0.322,
-          "observed": 0.3187
+          "predicted": 0.3038,
+          "predicted_re_mp": 0.3233,
+          "observed": 0.3179
         },
         "2-1": {
-          "predicted": 0.2454,
-          "predicted_re_mp": 0.2235,
-          "observed": 0.2178
+          "predicted": 0.2461,
+          "predicted_re_mp": 0.2241,
+          "observed": 0.2206
         }
       },
       "three_maps": {
-        "predicted": 0.4645,
-        "predicted_re_mp": 0.4256,
-        "observed": 0.4366,
+        "predicted": 0.4647,
+        "predicted_re_mp": 0.4257,
+        "observed": 0.4355,
         "note": "3 harita oynanan (2-1 ya da 1-2) Bo3 oranı; 1 - bu = 2-0 ya da 0-2"
       },
       "calibration": [
         {
-          "mean_pred": 0.289,
-          "observed": 0.325,
-          "n": 200
+          "mean_pred": 0.292,
+          "observed": 0.322,
+          "n": 208
         },
         {
-          "mean_pred": 0.441,
-          "observed": 0.445,
-          "n": 200
+          "mean_pred": 0.444,
+          "observed": 0.454,
+          "n": 207
         },
         {
-          "mean_pred": 0.547,
-          "observed": 0.49,
-          "n": 200
+          "mean_pred": 0.549,
+          "observed": 0.5,
+          "n": 208
         },
         {
-          "mean_pred": 0.646,
-          "observed": 0.63,
-          "n": 200
+          "mean_pred": 0.648,
+          "observed": 0.628,
+          "n": 207
         },
         {
-          "mean_pred": 0.815,
-          "observed": 0.791,
-          "n": 201
+          "mean_pred": 0.816,
+          "observed": 0.788,
+          "n": 208
         }
       ],
       "calibration_re_mp": [
         {
-          "mean_pred": 0.303,
-          "observed": 0.325,
-          "n": 200
+          "mean_pred": 0.305,
+          "observed": 0.322,
+          "n": 208
         },
         {
-          "mean_pred": 0.446,
-          "observed": 0.445,
-          "n": 200
+          "mean_pred": 0.449,
+          "observed": 0.454,
+          "n": 207
         },
         {
-          "mean_pred": 0.543,
-          "observed": 0.49,
-          "n": 200
+          "mean_pred": 0.545,
+          "observed": 0.5,
+          "n": 208
         },
         {
-          "mean_pred": 0.636,
-          "observed": 0.63,
-          "n": 200
+          "mean_pred": 0.637,
+          "observed": 0.628,
+          "n": 207
         },
         {
-          "mean_pred": 0.799,
-          "observed": 0.791,
-          "n": 201
+          "mean_pred": 0.8,
+          "observed": 0.788,
+          "n": 208
         }
       ]
     },
@@ -490,19 +490,19 @@
       "team1_win_rate": 0.6446,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6165,
-          "brier": 0.2131,
+          "log_loss": 0.6162,
+          "brier": 0.213,
           "roc_auc": 0.6746,
           "accuracy": 0.6627
         },
         "veto_x_map_model_re_mp": {
-          "log_loss": 0.6165,
-          "brier": 0.2131,
+          "log_loss": 0.6162,
+          "brier": 0.213,
           "roc_auc": 0.6746,
           "accuracy": 0.6627
         },
         "equal_map_weights": {
-          "log_loss": 0.6184,
+          "log_loss": 0.6181,
           "brier": 0.214,
           "roc_auc": 0.6715,
           "accuracy": 0.6687
@@ -524,10 +524,10 @@
           "note": "pozitif = model (bağımsız) daha iyi"
         },
         "elo_only": {
-          "mean": 0.0127,
+          "mean": 0.013,
           "ci95": [
-            -0.0235,
-            0.047
+            -0.0227,
+            0.0473
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         }
