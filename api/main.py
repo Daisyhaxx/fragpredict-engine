@@ -45,7 +45,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from pydantic import BaseModel, Field
 
 from api import openapi_en as openapi_en_module
@@ -274,6 +274,7 @@ class MapsResponse(BaseModel):
 
 class ModelInfoResponse(BaseModel):
     model: str = Field(description="Harita tahmin modeli.")
+    model_version: str = Field(description=MODEL_VERSION_HINT)
     data_from: str = Field(description="Eğitim verisinin başlangıç tarihi.")
     data_to: str = Field(description="Eğitim verisinin bitiş tarihi.")
     test_from: str = Field(description="Değerlendirme döneminin başlangıcı.")
@@ -476,6 +477,58 @@ def api_docs():
     return FileResponse(WEB_DIR / "docs.html")
 
 
+def _local_track_record() -> tuple[str, list] | None:
+    """Yerel ortamda marketing/track_record mevcutsa veritabanını salt-okunur okuyup
+    (HTML, JSON listesi) üretir. Canlıda Caddy /track-record* yollarını doğrudan panele
+    yönlendirir; Docker imajında marketing/ bulunmadığından None döner."""
+    try:
+        import json
+        import sqlite3
+        from marketing.track_record import site, store
+        pkg_dir = Path(store.__file__).resolve().parent
+        aliases_path = pkg_dir / "aliases.json"
+        aliases = json.loads(aliases_path.read_text(encoding="utf-8")) if aliases_path.is_file() else {}
+        db_path = Path(os.environ.get("TRACK_RECORD_DB") or store.DB_PATH)
+        records = []
+        if db_path.is_file():
+            con = sqlite3.connect(f"{db_path.resolve().as_uri()}?mode=ro", uri=True)
+            con.row_factory = sqlite3.Row
+            try:
+                records = store.all_records(con)
+            finally:
+                con.close()
+
+        def display(rec: dict) -> dict:
+            r = dict(rec)
+            r["team1"] = aliases.get(rec["team1"], rec["team1"])
+            r["team2"] = aliases.get(rec["team2"], rec["team2"])
+            return r
+
+        html, raw_js = site.render_page(records, display)
+        return html, json.loads(raw_js)
+    except Exception:
+        logger.debug("Yerel track record sayfası okunamadı.", exc_info=True)
+        return None
+
+
+@app.get("/track-record", include_in_schema=False)
+def track_record_page():
+    """Canlıda Caddy /track-record* yollarını panele geçirir; yerel geliştirmede port 8000
+    üzerinden gezintinin kesintisiz çalışması için salt-okunur sayfa üretir."""
+    res = _local_track_record()
+    if res is None:
+        raise HTTPException(status_code=404, detail="Track record servisi ayrı çalışıyor.")
+    return HTMLResponse(res[0])
+
+
+@app.get("/track-record.json", include_in_schema=False)
+def track_record_json():
+    """Canlıda Caddy /track-record* yollarını panele geçirir; yalnız API çalışırken ana
+    sayfanın özet kartı 404 almasın diye yerel DB varsa salt-okunur okur, yoksa [] döner."""
+    res = _local_track_record()
+    return JSONResponse(res[1] if res is not None else [])
+
+
 @app.get("/health", response_model=HealthResponse, tags=["Durum"], summary="Servis durumu")
 def health():
     return HealthResponse(
@@ -516,6 +569,7 @@ def model_info():
     metrics = meta.get("test_metrics_calibrated") or {}
     return ModelInfoResponse(
         model=meta["champion_model_name"],
+        model_version=meta.get("model_version", ""),
         data_from=meta["deployed_train_date_range"][0][:10],
         data_to=meta["deployed_train_date_range"][1][:10],
         test_from=meta["test_date_range"][0][:10],
