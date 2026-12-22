@@ -64,6 +64,12 @@ def test_api_and_html_contract() -> None:
         mdata = r_model.json()
         check(bool(mdata.get("model_version")), f"/api/v1/model model_version döndürüyor ({mdata.get('model_version')})")
 
+        for path, kind in (("/robots.txt", "text/plain"), ("/sitemap.xml", "application/xml"), ("/og.png", "image/png")):
+            r = client.get(path)
+            check(r.status_code == 200 and r.headers["content-type"].startswith(kind), f"GET {path} -> 200 {kind}")
+        check('property="og:image"' in html, "ana sayfada önizleme etiketleri var")
+        check(client.get("/track-record/home.json").status_code == 200, "GET /track-record/home.json -> 200")
+
         r_tr_json = client.get("/track-record.json")
         check(r_tr_json.status_code == 200 and isinstance(r_tr_json.json(), list), "GET /track-record.json -> 200 liste")
 
@@ -74,6 +80,56 @@ def free_port() -> int:
         return s.getsockname()[1]
 
 
+def seed_records(db: Path) -> bool:
+    """2 yaklaşan, 1 bugün başlamış, 1 bayat bekleyen ve 3 sonuçlu kayıt. marketing/ yoksa False."""
+    if importlib.util.find_spec("marketing") is None:
+        return False
+    from datetime import timedelta
+    from marketing.track_record import store
+    con, real, now = store.connect(db), store.utc_now, store.utc_now()
+    try:
+        for hours, a, b, p, score in ((5, "Team Vitality", "Natus Vincere", .62, None), (30, "MOUZ", "<b>Kötü</b> Takım", .5, None),
+                                      (-1, "G2 Esports", "FaZe Clan", .4, None), (-60, "Eski", "Bayat", .4, None),
+                                      (-50, "1w Team", "FURIA Esports", .24, (0, 2)), (-51, "Aurora", "Falcons", .7, (1, 2)),
+                                      (-52, "Heroic", "BIG", .5, (2, 1))):
+            store.utc_now = lambda h=hours: now + timedelta(hours=h - 10)
+            payload = {"series_overall": {"team1_win_probability": p}, "model_version": "pg-28",
+                       "lineup": [{"map": m, "role": "pick", "team1_win_probability": p} for m in ("Mirage", "Nuke", "Inferno")]}
+            i = store.add_prediction(con, event="Test Kupası", tier="tier1", best_of=3, team1=a, team2=b,
+                                     match_time=now + timedelta(hours=hours), result=payload, data_as_of="2026-12-19")
+            store.utc_now = lambda: now
+            if score:
+                store.set_result(con, i, *score)
+    finally:
+        store.utc_now = real
+        con.close()
+    return True
+
+
+def check_home(browser, base: str, seeded: bool) -> None:
+    for lang, width in (("tr", 1280), ("en", 390)):
+        page = browser.new_context(viewport={"width": width, "height": 900}, locale=lang, timezone_id="Europe/Istanbul").new_page()
+        page.goto(base + "/", wait_until="networkidle")
+        if seeded:
+            up = page.locator("#up-list .match")
+            check(up.count() == 3, f"{lang}/{width}: başlamış + yaklaşan 3 maç var, bayat kayıt yok ({up.count()})")
+            check({"tr": "Başladı", "en": "Started"}[lang] in up.first.inner_text(), f"{lang}: başlamış maç işaretli")
+            check({"tr": "%62", "en": "62%"}[lang] in up.nth(1).inner_text() and "Mirage, Nuke, Inferno" in up.nth(1).inner_text(),
+                  f"{lang}: olasılık ve olası haritalar görünür")
+            check("<b>Kötü</b>" in up.nth(2).inner_text(), f"{lang}: takım adı HTML olarak çalışmaz")
+            check((up.first.get_attribute("href") or "").startswith("/track-record/"), f"{lang}: kart maçın sayfasına gider")
+            marks = page.locator("#rec-list .mark").all_inner_texts()
+            check(marks == ["✓", "✕", "–"], f"{lang}: sonuçlar en yeniden eskiye ve doğru işaretli {marks}")
+            check(page.locator("#rec-list .res").first.inner_text().find("1win") >= 0, f"{lang}: görünen takım adı kullanıldı")
+        nav = page.locator(".site-head .nav a").first
+        check(nav.is_visible(), f"{lang}/{width}: üst menü görünür")
+        gap = page.evaluate("document.querySelector('.home-hero .eyebrow').getBoundingClientRect().top - document.querySelector('.site-head').getBoundingClientRect().bottom")
+        check(gap >= 16, f"{width}: başlık üst çubuğa yapışmıyor ({gap:.0f}px)")
+        over = page.evaluate("document.documentElement.scrollWidth - document.documentElement.clientWidth")
+        check(over <= 0, f"{width}: yatay taşma yok")
+        page.context.close()
+
+
 def test_browser_flows() -> None:
     if importlib.util.find_spec("playwright") is None:
         print("SKIP  playwright kurulu değil, tarayıcı testi atlandı")
@@ -82,7 +138,9 @@ def test_browser_flows() -> None:
 
     port = free_port()
     base = f"http://127.0.0.1:{port}"
-    env = dict(os.environ, SUPABASE_URL="", SUPABASE_KEY="", PYTHONIOENCODING="utf-8")
+    tmp = Path(tempfile.mkdtemp(prefix="web_ui_"))
+    seeded = seed_records(tmp / "x.db")
+    env = dict(os.environ, SUPABASE_URL="", SUPABASE_KEY="", PYTHONIOENCODING="utf-8", TRACK_RECORD_DB=str(tmp / "x.db"))
     srv = subprocess.Popen(
         [sys.executable, "-m", "uvicorn", "api.main:app", "--host", "127.0.0.1", "--port", str(port)],
         cwd=ROOT,
@@ -118,6 +176,9 @@ def test_browser_flows() -> None:
             page.on("pageerror", lambda e: errors.append(f"pageerror: {e}"))
             page.on("console", lambda m: m.type == "error" and errors.append(f"console: {m.text}"))
             page.on("response", lambda r: r.status >= 400 and r.url.startswith(base) and bad_http.append(f"{r.status} {r.url}"))
+
+            # 0) Yaklaşan maçlar, son sonuçlar, telefon düzeni
+            check_home(browser, base, seeded)
 
             # 1) İlk açılış ve boş sonuç durumu
             page.goto(base + "/", wait_until="networkidle")

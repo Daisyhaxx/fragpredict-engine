@@ -45,7 +45,7 @@ from typing import Literal, Optional
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse, PlainTextResponse, Response
 from pydantic import BaseModel, Field
 
 from api import openapi_en as openapi_en_module
@@ -465,6 +465,24 @@ def site_icon(request: Request):
     return FileResponse(WEB_DIR / name, media_type=_ICONS[name], headers={"Cache-Control": "public, max-age=86400"})
 
 
+@app.get("/og.png", include_in_schema=False)
+def og_image():
+    """Bağlantı önizleme görseli (kaynağı web/og.html)."""
+    return FileResponse(WEB_DIR / "og.png", media_type="image/png", headers={"Cache-Control": "public, max-age=86400"})
+
+
+@app.get("/robots.txt", include_in_schema=False)
+def robots():
+    return PlainTextResponse("User-agent: *\nAllow: /\nSitemap: https://fragpredict.org/sitemap.xml\n")
+
+
+@app.get("/sitemap.xml", include_in_schema=False)
+def sitemap():
+    urls = "".join(f"<url><loc>https://fragpredict.org{p}</loc></url>" for p in ("/", "/track-record", "/docs"))
+    return Response(f'<?xml version="1.0" encoding="UTF-8"?><urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">{urls}</urlset>',
+                    media_type="application/xml")
+
+
 @app.get("/openapi.en.json", include_in_schema=False)
 def openapi_en():
     """Şemanın İngilizce açıklamalı sürümü (/docs sayfasının İngilizce görünümü; çeviriler api/openapi_en.py)."""
@@ -477,9 +495,9 @@ def api_docs():
     return FileResponse(WEB_DIR / "docs.html")
 
 
-def _local_track_record() -> tuple[str, list] | None:
+def _local_track_record() -> tuple[str, list, dict] | None:
     """Yerel ortamda marketing/track_record mevcutsa veritabanını salt-okunur okuyup
-    (HTML, JSON listesi) üretir. Canlıda Caddy /track-record* yollarını doğrudan panele
+    (HTML, JSON listesi, ana sayfa verisi) üretir. Canlıda Caddy /track-record* yollarını doğrudan panele
     yönlendirir; Docker imajında marketing/ bulunmadığından None döner."""
     try:
         import json
@@ -505,7 +523,7 @@ def _local_track_record() -> tuple[str, list] | None:
             return r
 
         html, raw_js = site.render_page(records, display)
-        return html, json.loads(raw_js)
+        return html, json.loads(raw_js), site.home_data(records, display)
     except Exception:
         logger.debug("Yerel track record sayfası okunamadı.", exc_info=True)
         return None
@@ -527,6 +545,13 @@ def track_record_json():
     sayfanın özet kartı 404 almasın diye yerel DB varsa salt-okunur okur, yoksa [] döner."""
     res = _local_track_record()
     return JSONResponse(res[1] if res is not None else [])
+
+
+@app.get("/track-record/home.json", include_in_schema=False)
+def track_record_home():
+    """Ana sayfanın maç listesi. Canlıda panel üretir; yerelde veritabanı yoksa boş döner."""
+    res = _local_track_record()
+    return JSONResponse(res[2] if res is not None else {})
 
 
 @app.get("/health", response_model=HealthResponse, tags=["Durum"], summary="Servis durumu")

@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>API · FragPredict</title>
 <meta name="description" content="FragPredict REST API documentation: CS2 map veto, map win, and series win probability endpoints.">
+<link rel="canonical" href="https://fragpredict.org/docs">
+<meta property="og:type" content="website"><meta property="og:site_name" content="FragPredict">
+<meta property="og:title" content="FragPredict API"><meta property="og:description" content="REST API for CS2 map veto, map and series win probabilities.">
+<meta property="og:url" content="https://fragpredict.org/docs"><meta property="og:image" content="https://fragpredict.org/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -171,9 +177,9 @@ table.errors td:first-child{width:72px;font:650 13px/1.55 var(--mono);color:var(
   .hero{grid-template-columns:minmax(0,1fr);gap:24px;padding-top:36px}
 }
 @media (max-width:640px){
-  .wrap{padding:0 16px}
-  .site-head .wrap{gap:12px}
-  .nav{display:none}
+  .wrap{padding-left:16px;padding-right:16px}
+  .site-head .wrap{gap:0 12px;flex-wrap:wrap;height:auto;padding-top:12px;padding-bottom:6px}
+  .nav{order:3;width:calc(100% + 20px);margin:6px -10px 0;overflow-x:auto}
   .hero h1{font-size:34px}
   .hero-lead{font-size:15px}
   .toc a{grid-template-columns:52px minmax(0,1fr);padding:10px 14px}

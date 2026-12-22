@@ -5,6 +5,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>FragPredict · CS2 harita ve seri tahmini</title>
 <meta name="description" content="Profesyonel CS2 maçlarında vetodan hangi haritaların çıkacağını ve her haritayı hangi takımın kazanacağını tahmin eden makine öğrenmesi modeli.">
+<link rel="canonical" href="https://fragpredict.org/">
+<meta property="og:type" content="website"><meta property="og:site_name" content="FragPredict">
+<meta property="og:title" content="FragPredict · CS2 match predictions"><meta property="og:description" content="Upcoming tier-1 CS2 matches with map and series win probabilities, logged before the match.">
+<meta property="og:url" content="https://fragpredict.org/"><meta property="og:image" content="https://fragpredict.org/og.png">
+<meta property="og:image:width" content="1200"><meta property="og:image:height" content="630">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="/favicon.svg" type="image/svg+xml">
 <link rel="icon" href="/favicon.ico" sizes="48x48">
 <link rel="apple-touch-icon" href="/apple-touch-icon.png">
@@ -144,6 +150,30 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
 .fact dd{font-size:18px;font-weight:650;font-variant-numeric:tabular-nums}
 .fact small{font-size:12px;color:var(--dim)}
 
+/* maçlar */
+.home-hero+.sec{margin-top:8px}
+.matches{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.match{display:flex;flex-direction:column;gap:10px;padding:16px 18px;border:1px solid var(--line);border-radius:12px;background:var(--panel);text-decoration:none;color:var(--text);min-width:0}
+.match:hover,.res:hover{background:#13161a;color:var(--text)}
+.match:hover{border-color:var(--line2)}
+.match-top{display:flex;gap:10px;justify-content:space-between;font-size:12.5px;color:var(--dim)}
+.match-top b{color:var(--muted);font-weight:600;white-space:nowrap}
+.match-top span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.match-teams{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 12px;font-size:16px;font-weight:650}
+.match-teams span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.match-teams b{text-align:right;font-variant-numeric:tabular-nums}
+.match-maps{font-size:12.5px;color:var(--dim)}
+.no-match{padding:16px 18px;border:1px dashed var(--line2);border-radius:12px;color:var(--muted);font-size:13.5px}
+.results{border:1px solid var(--line);border-radius:12px;background:var(--panel);overflow:hidden}
+.res{display:grid;grid-template-columns:20px 64px minmax(0,1fr) auto;gap:12px;align-items:center;padding:11px 18px;border-top:1px solid var(--line);text-decoration:none;color:var(--text)}
+.res:first-child{border-top:0}
+.res .mark{font-weight:700;text-align:center;color:var(--dim)}
+.res .mark.hit{color:var(--ok-t)}.res .mark.miss{color:var(--err-t)}
+.res time,.res small{font-size:12.5px;color:var(--dim)}
+.res .vs{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-weight:600}
+.res .vs i{font-style:normal;color:var(--dim);font-weight:500}
+.res .vs em{font-style:normal;padding:0 6px;font-variant-numeric:tabular-nums}
+
 /* responsive */
 @media (max-width:980px){
   .tool{grid-template-columns:minmax(0,1fr)}
@@ -156,12 +186,18 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
   .form{display:flex}
 }
 @media (max-width:640px){
-  .wrap{padding:0 16px}
-  .site-head .wrap{gap:12px}
-  .nav{display:none}
+  .wrap{padding-left:16px;padding-right:16px}
+  .site-head .wrap{gap:0 12px;flex-wrap:wrap;height:auto;padding-top:12px;padding-bottom:6px}
+  .nav{order:3;width:calc(100% + 20px);margin:6px -10px 0;overflow-x:auto}
   .hero-lead{font-size:15px}
   .site-foot .wrap{flex-direction:column;align-items:flex-start;gap:12px}
   .home-hero h1{font-size:32px}
+  .home-hero{padding-top:24px;padding-bottom:20px}
+  .matches{grid-template-columns:minmax(0,1fr)}
+  .res{grid-template-columns:16px minmax(0,1fr) auto;gap:2px 10px;padding:11px 14px}
+  .res time{grid-column:2;grid-row:2}
+  .res .vs{grid-column:2/-1;grid-row:1;white-space:normal}
+  .res small{grid-column:3;grid-row:2}
   .series .pc{font-size:32px}
   .lineup thead{display:none}
   .lineup,.lineup tbody{display:block}
@@ -216,7 +252,29 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
       </a>
     </section>
 
-    <section class="wrap">
+    <section class="wrap sec" id="up-sec" aria-labelledby="h-up" hidden>
+      <div class="sec-head">
+        <h2 id="h-up" data-i18n="up_title">Yaklaşan maçlar</h2>
+        <p data-i18n="up_sub">Saatler senin saat diliminde</p>
+      </div>
+      <div id="up-list" class="matches"></div>
+      <p id="up-none" class="no-match" data-i18n="up_none">Şu an planlı tier-1 maç yok. Yeni turnuva başlayınca tahminler burada görünür.</p>
+    </section>
+
+    <section class="wrap sec" id="rec-sec" aria-labelledby="h-rec" hidden>
+      <div class="sec-head">
+        <h2 id="h-rec" data-i18n="rec_title">Son sonuçlar</h2>
+        <span class="spacer"></span>
+        <p><a href="/track-record" data-i18n="rec_all">Hepsini gör</a></p>
+      </div>
+      <div id="rec-list" class="results"></div>
+    </section>
+
+    <section class="wrap sec" aria-labelledby="h-try">
+      <div class="sec-head">
+        <h2 id="h-try" data-i18n="try_title">Kendi maçını dene</h2>
+        <p data-i18n="try_sub">İki takım seç, modelin tahminini gör</p>
+      </div>
       <div class="tool">
         <form class="card" id="form" data-i18n-aria="form_aria" aria-label="Tahmin formu" novalidate>
           <div class="card-h">
@@ -382,6 +440,11 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
       tr_acc: "accuracy",
       tr_pending: "pending",
       tr_text: "Every tier-1 series we predict, logged before the match. Hits and misses.",
+      up_title: "Upcoming matches", up_sub: "Times are in your time zone",
+      up_none: "No tier-1 matches scheduled right now. Predictions appear here when the next tournament starts.",
+      rec_title: "Latest results", rec_all: "See all", try_title: "Try your own match", try_sub: "Pick two teams and see the model's prediction",
+      today: "Today", tomorrow: "Tomorrow", started: "Started", likely_map: "Likely map", likely_maps: "Likely maps",
+      model_fav: "model: {t} {p}", model_even: "model: even match", mark_hit: "Called it", mark_miss: "Missed", mark_coin: "Even match",
       form_aria: "Prediction form",
       form_title: "Match",
       team_count: "{n} teams",
@@ -460,6 +523,11 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
       tr_acc: "isabet",
       tr_pending: "bekliyor",
       tr_text: "Tahmin ettiğimiz her tier-1 seri maçtan önce kayıtlı. Tutanlar da tutmayanlar da.",
+      up_title: "Yaklaşan maçlar", up_sub: "Saatler senin saat diliminde",
+      up_none: "Şu an planlı tier-1 maç yok. Yeni turnuva başlayınca tahminler burada görünür.",
+      rec_title: "Son sonuçlar", rec_all: "Hepsini gör", try_title: "Kendi maçını dene", try_sub: "İki takım seç, modelin tahminini gör",
+      today: "Bugün", tomorrow: "Yarın", started: "Başladı", likely_map: "Olası harita", likely_maps: "Olası haritalar",
+      model_fav: "model: {t} {p}", model_even: "model: başa baş", mark_hit: "Tuttu", mark_miss: "Tutmadı", mark_coin: "Başa baş",
       form_aria: "Tahmin formu",
       form_title: "Maç",
       team_count: "{n} takım",
@@ -531,7 +599,6 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
     en: ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"],
   };
 
-  const COIN_FLIP_FROM = "2026-11-25T18:40:00Z";
 
   function detectLang() {
     try {
@@ -572,6 +639,7 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
   let activeMaps = [];
   let modelInfo = null;
   let trSummary = null;
+  let home = null;                // /track-record/home.json: { summary, upcoming, recent }
   let submitState = "loading";   // loading | ready | busy | failed
   let viewState = "empty";       // empty | loading | error | result
   let formErrorState = null;     // { key, vars, raw, err1, err2 } | null
@@ -698,6 +766,7 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
     renderHeroTitle();
     renderTeamCount();
     renderTrackRecord();
+    renderHome();
     renderSubmitButton();
     renderModelInfo();
     renderFormError();
@@ -714,43 +783,78 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
     });
   }
 
-  // ---- Track record özet kartı (arka planda, sayfa açılışını bloklamaz)
-  function computeTrackRecord(entries) {
-    let correct = 0;
-    let wrong = 0;
-    let pending = 0;
-    for (const entry of entries) {
-      if (!entry || typeof entry !== "object") continue;
-      if (entry.status === "pending") {
-        pending += 1;
-        continue;
-      }
-      if (entry.status !== "final") continue;
-      const c = entry.canonical;
-      if (!c || typeof c.team1_win_prob !== "number") continue;
-      if (typeof entry.score1 !== "number" || typeof entry.score2 !== "number") continue;
-      const p1 = c.team1_win_prob;
-      const createdAt = String(c.created_at || "");
-      const isCoinFlip = createdAt >= COIN_FLIP_FROM && Math.round(Math.max(p1, 1 - p1) * 100) === 50;
-      if (isCoinFlip) continue;
-      const favIs1 = p1 >= 0.5;
-      const team1Won = entry.score1 > entry.score2;
-      if (team1Won === favIs1) correct += 1;
-      else wrong += 1;
-    }
-    const n = correct + wrong;
-    return { total: entries.length, correct, wrong, pending, n, accuracy: n ? correct / n : null };
-  }
-
-  async function loadTrackRecord() {
+  // ---- Track record özeti, yaklaşan maçlar ve son sonuçlar (arka planda, sayfa açılışını bloklamaz)
+  async function loadHome() {
     try {
-      const res = await fetch("/track-record.json");
+      const res = await fetch("/track-record/home.json");
       if (!res.ok) return;
       const data = await res.json();
-      if (!Array.isArray(data) || !data.length) return;
-      trSummary = computeTrackRecord(data);
+      if (!data || !data.summary || !data.summary.total) return;
+      home = data;
+      trSummary = data.summary;
       renderTrackRecord();
+      renderHome();
     } catch {}
+  }
+
+  function el(tag, cls, ...kids) {
+    const e = document.createElement(tag);
+    if (cls) e.className = cls;
+    e.append(...kids);
+    return e;
+  }
+
+  function fmtWhen(iso) {
+    const d = new Date(iso);
+    const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+    const diff = Math.round((day(d) - day(new Date())) / 86400000);
+    const time = d.toLocaleTimeString(t("locale"), { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+    const date = diff === 0 ? t("today") : diff === 1 ? t("tomorrow")
+      : d.toLocaleDateString(t("locale"), { weekday: "short", day: "numeric", month: "short" });
+    return `${date} ${time}`;
+  }
+
+  function matchCard(m) {
+    const p1 = Math.round(m.p1 * 100);
+    const started = new Date(m.time) <= new Date();
+    const card = el("a", "match",
+      el("div", "match-top", el("b", "", started ? t("started") : fmtWhen(m.time)), el("span", "", `${m.event} · Bo${m.best_of}`)),
+      el("div", "match-teams",
+        el("span", "t1", m.team1), el("b", "t1", pct0.format(p1 / 100)),
+        el("span", "t2", m.team2), el("b", "t2", pct0.format((100 - p1) / 100))));
+    const bar = el("div", "pbar", el("i", "b1"), el("i", "b2"));
+    bar.setAttribute("aria-hidden", "true");
+    bar.firstChild.style.width = `${p1}%`;
+    card.append(bar);
+    if (m.maps.length) card.append(el("div", "match-maps", `${t(m.best_of === 1 ? "likely_map" : "likely_maps")}: ${m.maps.join(", ")}`));
+    card.href = `/track-record/${m.id}`;
+    return card;
+  }
+
+  function resultRow(m) {
+    const p1 = Math.round(m.p1 * 100);
+    const kind = ["hit", "miss"].includes(m.result) ? m.result : "coin";
+    const mark = el("span", `mark ${kind}`, { hit: "✓", miss: "✕", coin: "–" }[kind]);
+    mark.setAttribute("role", "img");
+    mark.setAttribute("aria-label", t(`mark_${kind}`));
+    mark.title = t(`mark_${kind}`);
+    const won1 = m.score1 > m.score2;
+    const row = el("a", "res", mark,
+      el("time", "", new Date(m.time).toLocaleDateString(t("locale"), { day: "numeric", month: "short" })),
+      el("span", "vs", won1 ? m.team1 : el("i", "", m.team1), el("em", "", `${m.score1}–${m.score2}`), won1 ? el("i", "", m.team2) : m.team2),
+      el("small", "", kind === "coin" ? t("model_even") : t("model_fav", { t: p1 >= 50 ? m.team1 : m.team2, p: pct0.format(Math.max(p1, 100 - p1) / 100) })));
+    row.href = `/track-record/${m.id}`;
+    return row;
+  }
+
+  function renderHome() {
+    if (!home) return;
+    $("up-list").replaceChildren(...home.upcoming.map(matchCard));
+    $("up-list").hidden = !home.upcoming.length;
+    $("up-none").hidden = home.upcoming.length > 0;
+    $("up-sec").hidden = false;
+    $("rec-list").replaceChildren(...home.recent.map(resultRow));
+    $("rec-sec").hidden = !home.recent.length;
   }
 
   // ---- Yardımcılar
@@ -1244,7 +1348,7 @@ a:focus-visible,button:focus-visible{outline:2px solid rgba(78,161,255,.5);outli
   });
 
   applyLang();
-  loadTrackRecord();
+  loadHome();
   init();
 </script>
 </body>
