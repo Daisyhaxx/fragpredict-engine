@@ -116,10 +116,10 @@ below for an honest discussion of what this model can and cannot do.
 
 ## Data
 
-Source: professional CS2 match history (tier 1–3), covering **6,246 matches /
-13,395 played maps** across **495 teams** and **1,589 players**, from
-**Oct 25, 2023 to Dec 12, 2026**. Many more matches have a series result (and usually the
-lineups) but no per-map rows; counting those, there are 11,731 matches (from January
+Source: professional CS2 match history (tier 1–3), covering **6,303 matches /
+13,511 played maps** across **506 teams** and **1,597 players**, from
+**Oct 25, 2023 to Dec 19, 2026**. Many more matches have a series result (and usually the
+lineups) but no per-map rows; counting those, there are 11,810 matches (from January
 2023), and the player ratings use all of them.
 
 The raw CSVs are included under `data/raw/` (CC BY-SA 4.0, see [Data source](#data-source)).

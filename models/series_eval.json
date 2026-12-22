@@ -302,51 +302,51 @@
   },
   "test": {
     "from": "2026-05-28 20:00:00",
-    "to": "2026-12-12 15:00:00",
+    "to": "2026-12-19 22:00:00",
     "win_model": "Logistic Regression",
     "bo3": {
-      "n": 1038,
-      "team1_win_rate": 0.5385,
+      "n": 1079,
+      "team1_win_rate": 0.5422,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6296,
-          "brier": 0.2205,
-          "roc_auc": 0.6906,
-          "accuracy": 0.6281
+          "log_loss": 0.6255,
+          "brier": 0.2187,
+          "roc_auc": 0.6958,
+          "accuracy": 0.633
         },
         "veto_x_map_model_re_mp": {
-          "log_loss": 0.6287,
-          "brier": 0.2202,
-          "roc_auc": 0.6906,
-          "accuracy": 0.6281
+          "log_loss": 0.6249,
+          "brier": 0.2184,
+          "roc_auc": 0.6958,
+          "accuracy": 0.633
         },
         "equal_map_weights": {
-          "log_loss": 0.6282,
-          "brier": 0.2201,
-          "roc_auc": 0.6905,
-          "accuracy": 0.6262
+          "log_loss": 0.6241,
+          "brier": 0.2183,
+          "roc_auc": 0.696,
+          "accuracy": 0.6311
         },
         "elo_only": {
-          "log_loss": 0.6543,
-          "brier": 0.2306,
-          "roc_auc": 0.6587,
-          "accuracy": 0.6233
+          "log_loss": 0.6518,
+          "brier": 0.2295,
+          "roc_auc": 0.662,
+          "accuracy": 0.6247
         }
       },
       "log_loss_diff_vs_model": {
         "equal_map_weights": {
-          "mean": -0.0013,
+          "mean": -0.0014,
           "ci95": [
             -0.0034,
-            0.0006
+            0.0007
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         },
         "elo_only": {
-          "mean": 0.0247,
+          "mean": 0.0263,
           "ci95": [
-            0.0124,
-            0.0362
+            0.0141,
+            0.0375
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         }
@@ -354,180 +354,180 @@
       "re_mp_vs_independent": {
         "sigma": 0.657,
         "win_log_loss_diff": {
-          "mean": -0.0008,
+          "mean": -0.0006,
           "ci95": [
-            -0.0025,
-            0.0008
+            -0.0024,
+            0.0011
           ],
           "note": "negatif = seri etkisi daha iyi"
         },
-        "mean_abs_dp": 0.00966,
-        "max_abs_dp": 0.01795323215648076,
+        "mean_abs_dp": 0.00975,
+        "max_abs_dp": 0.017953238654620646,
         "score_log_loss_diff": {
-          "mean": -0.0026,
+          "mean": -0.0025,
           "ci95": [
-            -0.0081,
-            0.0028
+            -0.0076,
+            0.0027
           ],
           "note": "negatif = seri etkisi daha iyi"
         }
       },
       "oracle_subset": {
-        "n": 798,
+        "n": 836,
         "metrics": {
           "veto_x_map_model": {
-            "log_loss": 0.632,
-            "brier": 0.2217,
-            "roc_auc": 0.685,
-            "accuracy": 0.619
+            "log_loss": 0.6258,
+            "brier": 0.219,
+            "roc_auc": 0.6933,
+            "accuracy": 0.6268
           },
           "oracle_known_maps": {
-            "log_loss": 0.631,
-            "brier": 0.2212,
-            "roc_auc": 0.6865,
-            "accuracy": 0.6203
+            "log_loss": 0.6254,
+            "brier": 0.2187,
+            "roc_auc": 0.6941,
+            "accuracy": 0.628
           },
           "equal_map_weights": {
-            "log_loss": 0.6299,
-            "brier": 0.221,
-            "roc_auc": 0.6855,
-            "accuracy": 0.6178
+            "log_loss": 0.6238,
+            "brier": 0.2183,
+            "roc_auc": 0.694,
+            "accuracy": 0.6256
           }
         },
-        "median_abs_shift_pp": 0.96,
-        "favorite_flips_pct": 2.13
+        "median_abs_shift_pp": 0.94,
+        "favorite_flips_pct": 2.27
       },
       "score_log_loss": {
-        "veto_x_map_model": 1.3032,
-        "equal_map_weights": 1.3014,
-        "veto_x_map_model_re_mp": 1.3007
+        "veto_x_map_model": 1.2969,
+        "equal_map_weights": 1.2952,
+        "veto_x_map_model_re_mp": 1.2943
       },
       "score_predicted_vs_observed": {
         "0-2": {
-          "predicted": 0.2316,
-          "predicted_re_mp": 0.251,
-          "observed": 0.2466
+          "predicted": 0.2305,
+          "predicted_re_mp": 0.2499,
+          "observed": 0.2484
         },
         "1-2": {
-          "predicted": 0.2185,
-          "predicted_re_mp": 0.2017,
-          "observed": 0.2148
+          "predicted": 0.2176,
+          "predicted_re_mp": 0.2009,
+          "observed": 0.2095
         },
         "2-0": {
-          "predicted": 0.3038,
-          "predicted_re_mp": 0.3233,
-          "observed": 0.3179
+          "predicted": 0.3055,
+          "predicted_re_mp": 0.3249,
+          "observed": 0.3188
         },
         "2-1": {
-          "predicted": 0.2461,
-          "predicted_re_mp": 0.2241,
-          "observed": 0.2206
+          "predicted": 0.2464,
+          "predicted_re_mp": 0.2243,
+          "observed": 0.2234
         }
       },
       "three_maps": {
-        "predicted": 0.4647,
-        "predicted_re_mp": 0.4257,
-        "observed": 0.4355,
+        "predicted": 0.464,
+        "predicted_re_mp": 0.4251,
+        "observed": 0.4328,
         "note": "3 harita oynanan (2-1 ya da 1-2) Bo3 oranı; 1 - bu = 2-0 ya da 0-2"
       },
       "calibration": [
         {
-          "mean_pred": 0.292,
-          "observed": 0.322,
-          "n": 208
+          "mean_pred": 0.291,
+          "observed": 0.315,
+          "n": 216
         },
         {
-          "mean_pred": 0.444,
+          "mean_pred": 0.446,
           "observed": 0.454,
-          "n": 207
+          "n": 216
         },
         {
-          "mean_pred": 0.549,
-          "observed": 0.5,
-          "n": 208
+          "mean_pred": 0.552,
+          "observed": 0.507,
+          "n": 215
         },
         {
-          "mean_pred": 0.648,
-          "observed": 0.628,
-          "n": 207
+          "mean_pred": 0.652,
+          "observed": 0.639,
+          "n": 216
         },
         {
-          "mean_pred": 0.816,
-          "observed": 0.788,
-          "n": 208
+          "mean_pred": 0.819,
+          "observed": 0.796,
+          "n": 216
         }
       ],
       "calibration_re_mp": [
         {
-          "mean_pred": 0.305,
-          "observed": 0.322,
-          "n": 208
+          "mean_pred": 0.304,
+          "observed": 0.315,
+          "n": 216
         },
         {
-          "mean_pred": 0.449,
+          "mean_pred": 0.45,
           "observed": 0.454,
-          "n": 207
+          "n": 216
         },
         {
-          "mean_pred": 0.545,
-          "observed": 0.5,
-          "n": 208
+          "mean_pred": 0.548,
+          "observed": 0.507,
+          "n": 215
         },
         {
-          "mean_pred": 0.637,
-          "observed": 0.628,
-          "n": 207
+          "mean_pred": 0.641,
+          "observed": 0.639,
+          "n": 216
         },
         {
-          "mean_pred": 0.8,
-          "observed": 0.788,
-          "n": 208
+          "mean_pred": 0.802,
+          "observed": 0.796,
+          "n": 216
         }
       ]
     },
     "bo1": {
-      "n": 166,
-      "team1_win_rate": 0.6446,
+      "n": 180,
+      "team1_win_rate": 0.6556,
       "metrics": {
         "veto_x_map_model": {
-          "log_loss": 0.6162,
-          "brier": 0.213,
-          "roc_auc": 0.6746,
-          "accuracy": 0.6627
+          "log_loss": 0.6031,
+          "brier": 0.2068,
+          "roc_auc": 0.6941,
+          "accuracy": 0.6889
         },
         "veto_x_map_model_re_mp": {
-          "log_loss": 0.6162,
-          "brier": 0.213,
-          "roc_auc": 0.6746,
-          "accuracy": 0.6627
+          "log_loss": 0.6031,
+          "brier": 0.2068,
+          "roc_auc": 0.6941,
+          "accuracy": 0.6889
         },
         "equal_map_weights": {
-          "log_loss": 0.6181,
-          "brier": 0.214,
-          "roc_auc": 0.6715,
-          "accuracy": 0.6687
+          "log_loss": 0.6051,
+          "brier": 0.2078,
+          "roc_auc": 0.6923,
+          "accuracy": 0.6944
         },
         "elo_only": {
-          "log_loss": 0.6292,
-          "brier": 0.2193,
-          "roc_auc": 0.6548,
-          "accuracy": 0.6325
+          "log_loss": 0.6213,
+          "brier": 0.2154,
+          "roc_auc": 0.6681,
+          "accuracy": 0.65
         }
       },
       "log_loss_diff_vs_model": {
         "equal_map_weights": {
-          "mean": 0.0019,
+          "mean": 0.002,
           "ci95": [
-            -0.0033,
-            0.0066
+            -0.0028,
+            0.0065
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         },
         "elo_only": {
-          "mean": 0.013,
+          "mean": 0.0182,
           "ci95": [
-            -0.0227,
-            0.0473
+            -0.0175,
+            0.0514
           ],
           "note": "pozitif = model (bağımsız) daha iyi"
         }
@@ -543,60 +543,60 @@
           "note": "negatif = seri etkisi daha iyi"
         },
         "mean_abs_dp": 0.0,
-        "max_abs_dp": 3.3306690738754696e-16
+        "max_abs_dp": 2.220446049250313e-16
       },
       "calibration": [
         {
-          "mean_pred": 0.375,
-          "observed": 0.424,
-          "n": 33
+          "mean_pred": 0.378,
+          "observed": 0.389,
+          "n": 36
         },
         {
-          "mean_pred": 0.534,
-          "observed": 0.545,
-          "n": 33
+          "mean_pred": 0.535,
+          "observed": 0.556,
+          "n": 36
         },
         {
-          "mean_pred": 0.595,
-          "observed": 0.697,
-          "n": 33
+          "mean_pred": 0.598,
+          "observed": 0.75,
+          "n": 36
         },
         {
-          "mean_pred": 0.671,
-          "observed": 0.758,
-          "n": 33
+          "mean_pred": 0.675,
+          "observed": 0.778,
+          "n": 36
         },
         {
-          "mean_pred": 0.775,
-          "observed": 0.794,
-          "n": 34
+          "mean_pred": 0.776,
+          "observed": 0.806,
+          "n": 36
         }
       ],
       "calibration_re_mp": [
         {
-          "mean_pred": 0.375,
-          "observed": 0.424,
-          "n": 33
+          "mean_pred": 0.378,
+          "observed": 0.389,
+          "n": 36
         },
         {
-          "mean_pred": 0.534,
-          "observed": 0.545,
-          "n": 33
+          "mean_pred": 0.535,
+          "observed": 0.556,
+          "n": 36
         },
         {
-          "mean_pred": 0.595,
-          "observed": 0.697,
-          "n": 33
+          "mean_pred": 0.598,
+          "observed": 0.75,
+          "n": 36
         },
         {
-          "mean_pred": 0.671,
-          "observed": 0.758,
-          "n": 33
+          "mean_pred": 0.675,
+          "observed": 0.778,
+          "n": 36
         },
         {
-          "mean_pred": 0.775,
-          "observed": 0.794,
-          "n": 34
+          "mean_pred": 0.776,
+          "observed": 0.806,
+          "n": 36
         }
       ]
     }

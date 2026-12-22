@@ -3,13 +3,13 @@
   "model_version": "pg-28",
   "champion_selection": "validation log_loss (test seti seçimde kullanılmadı)",
   "seed": 42,
-  "deployed_model": "final fit (tüm veri, 13395 harita + aynaları = 26790 satır, doğrusal model, kalibrasyonsuz)",
+  "deployed_model": "final fit (tüm veri, 13511 harita + aynaları = 27022 satır, doğrusal model, kalibrasyonsuz)",
   "deployed_train_date_range": [
     "2023-10-25 18:00:00",
-    "2026-12-12 15:00:00"
+    "2026-12-19 22:00:00"
   ],
   "calibration_strategy": "sigmoid",
-  "calibration_logloss_gain_on_test": -0.0002,
+  "calibration_logloss_gain_on_test": -0.0001,
   "feature_cols": [
     "team1_form_last5",
     "team2_form_last5",
@@ -106,10 +106,10 @@
   "target_col": "team1_map_win",
   "order_invariance": "ayna satırlarla eğitim + tahminde iki sıranın ortalaması (src/symmetry.py)",
   "firepower_fill": {
-    "team1_team_adr_form": 72.97583333333333,
-    "team2_team_adr_form": 72.97583333333333,
-    "team1_team_kast_form": 71.86800000000001,
-    "team2_team_kast_form": 71.86800000000001
+    "team1_team_adr_form": 72.986,
+    "team2_team_adr_form": 72.986,
+    "team1_team_kast_form": 71.87066666666666,
+    "team2_team_kast_form": 71.87066666666666
   },
   "split_boundaries": {
     "val_start": "2025-11-07 13:10:00",
@@ -126,15 +126,15 @@
   ],
   "test_date_range": [
     "2026-05-28 20:00:00",
-    "2026-12-12 15:00:00"
+    "2026-12-19 22:00:00"
   ],
   "test_evaluation": "yapıldı",
   "test_metrics_calibrated": {
     "model": "Logistic Regression (final)",
-    "roc_auc": 0.6387410897422879,
-    "log_loss": 0.6580575274749256,
-    "brier_score": 0.23314073577030964,
-    "accuracy_at_0.5": 0.5946050096339114
+    "roc_auc": 0.6459369958346979,
+    "log_loss": 0.6545852027821797,
+    "brier_score": 0.23150934644174662,
+    "accuracy_at_0.5": 0.600516414607156
   },
   "candidate_metrics": {
     "validation": {
@@ -171,34 +171,34 @@
     },
     "test": {
       "Logistic Regression": {
-        "roc_auc": 0.6387,
-        "log_loss": 0.6578,
-        "brier_score": 0.233,
-        "accuracy_at_0.5": 0.5946
+        "roc_auc": 0.6459,
+        "log_loss": 0.6545,
+        "brier_score": 0.2315,
+        "accuracy_at_0.5": 0.6005
       },
       "XGBoost (varsayılan)": {
-        "roc_auc": 0.6405,
-        "log_loss": 0.6595,
-        "brier_score": 0.2335,
-        "accuracy_at_0.5": 0.5958
+        "roc_auc": 0.6464,
+        "log_loss": 0.6569,
+        "brier_score": 0.2323,
+        "accuracy_at_0.5": 0.6009
       },
       "XGBoost (Optuna-tuned)": {
-        "roc_auc": 0.6407,
-        "log_loss": 0.6602,
-        "brier_score": 0.2339,
-        "accuracy_at_0.5": 0.5908
+        "roc_auc": 0.6464,
+        "log_loss": 0.6579,
+        "brier_score": 0.2328,
+        "accuracy_at_0.5": 0.5954
       },
       "LightGBM": {
-        "roc_auc": 0.6392,
-        "log_loss": 0.6596,
-        "brier_score": 0.2336,
-        "accuracy_at_0.5": 0.5969
+        "roc_auc": 0.6451,
+        "log_loss": 0.657,
+        "brier_score": 0.2324,
+        "accuracy_at_0.5": 0.6016
       },
       "CatBoost": {
-        "roc_auc": 0.6394,
-        "log_loss": 0.6588,
-        "brier_score": 0.2334,
-        "accuracy_at_0.5": 0.5834
+        "roc_auc": 0.6461,
+        "log_loss": 0.6562,
+        "brier_score": 0.2321,
+        "accuracy_at_0.5": 0.5891
       }
     }
   },
